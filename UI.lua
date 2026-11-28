@@ -499,19 +499,19 @@ end
 -- added, or of the card for a card that is one setting (NewsCardDot),
 -- shown while a point on the What's new card names its key (point.setting
 -- in News.lua), so until "Got it". As Pocket Goblin's.
-local newsDots = {} -- { dot, key }
+local newsDots = {} -- { dot, key, card, row (nil for a card dot) }
 local function NewsDot(card, key)
     local row = card.rows[#card.rows]
     row.newsDot = Icon(card, "circle", 7, C.gold)
     row.newsDot:Hide()
-    newsDots[#newsDots + 1] = { row.newsDot, key }
+    newsDots[#newsDots + 1] = { row.newsDot, key, card, row }
 end
 
 local function NewsCardDot(card, key)
     local dot = Icon(card, "circle", 7, C.gold)
     dot:SetPoint("LEFT", card.title, "RIGHT", 6, 0)
     dot:Hide()
-    newsDots[#newsDots + 1] = { dot, key }
+    newsDots[#newsDots + 1] = { dot, key, card }
 end
 
 local function UpdateNewsDots()
@@ -2547,6 +2547,57 @@ local function CreateNewsCard(parent)
         return headings[i]
     end
 
+    -- Lights up a setting's row (or a whole card) in gold for a moment,
+    -- then fades. As Pocket Goblin's.
+    local function Flash(target, row)
+        if not target.flash then
+            local flash = target:CreateTexture(nil, "BACKGROUND", nil, 3)
+            flash:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 0.16)
+            local fade = flash:CreateAnimationGroup()
+            local alpha = fade:CreateAnimation("Alpha")
+            alpha:SetFromAlpha(1)
+            alpha:SetToAlpha(0)
+            alpha:SetStartDelay(1.2)
+            alpha:SetDuration(1.2)
+            fade:SetScript("OnFinished", function() flash:Hide() end)
+            target.flash, target.flashFade = flash, fade
+        end
+        local flash = target.flash
+        flash:ClearAllPoints()
+        if row then
+            flash:SetPoint("TOPLEFT", row.title, "TOPLEFT", -10, 8)
+            flash:SetPoint("RIGHT", target, "RIGHT", -10, 0)
+            flash:SetPoint("BOTTOM", row.desc or row.title, "BOTTOM", 0, -8)
+        else
+            flash:SetPoint("TOPLEFT", 2, -2)
+            flash:SetPoint("BOTTOMRIGHT", -2, 2)
+        end
+        target.flashFade:Stop()
+        flash:SetAlpha(1)
+        flash:Show()
+        target.flashFade:Play()
+    end
+
+    -- "Show me" on a point about a setting: scroll the page to its row or
+    -- card (a little below the top) and light it up. Only ones shown.
+    local function ShowSetting(pageKey, key)
+        local page = pages[pageKey]
+        for _, item in ipairs(newsDots) do
+            local target, row = item[3], item[4]
+            local anchor = row and row.title or target
+            if item[2] == key and anchor:IsVisible() then
+                local top, anchorTop = page.content:GetTop(), anchor:GetTop()
+                if top and anchorTop then
+                    page.scroll:SetVerticalScroll(math.max(0, math.min(page.scroll:GetVerticalScrollRange(),
+                        top - anchorTop - (row and 60 or 20))))
+                    page.scroll.UpdateScrollBar()
+                end
+                Flash(target, row)
+                return
+            end
+        end
+    end
+
     local function Point(i)
         if points[i] then return points[i] end
         local point = {}
@@ -2559,7 +2610,11 @@ local function CreateNewsCard(parent)
         point.link:SetScript("OnEnter", function(self) self.label:SetTextColor(C.accentHover[1], C.accentHover[2], C.accentHover[3]) end)
         point.link:SetScript("OnLeave", function(self) self.label:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end)
         point.link:SetScript("OnClick", function(self)
-            if self.page and pages[self.page] then SelectPage(self.page) end
+            if not (self.page and pages[self.page]) then return end
+            SelectPage(self.page)
+            local pageKey, setting = self.page, self.setting
+            -- The page lays itself out as it's shown; positions are ready a frame later.
+            if setting then C_Timer.After(0, function() ShowSetting(pageKey, setting) end) end
         end)
         points[i] = point
         return point
@@ -2579,6 +2634,7 @@ local function CreateNewsCard(parent)
                 local point = Point(shownPoints)
                 point.text:SetText(BULLET .. info.text)
                 point.link.page = info.page
+                point.link.setting = info.setting
                 point.link:SetShown(info.page ~= nil)
                 self.order[#self.order + 1] = point
             end
