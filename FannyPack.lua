@@ -502,9 +502,10 @@ local usableOutOfCombat = {}
 -- Toxin Study...), which aren't all consumables. Known by "campfire",
 -- "camping" or "camp feature" in the name or the "Use:" line, or a name
 -- starting with "Camp ", and a few by their IDs. Not just "camp": the
--- Hearthstone "returns you to Camp Taurajo".
+-- Hearthstone "returns you to Camp Taurajo". "indoors": it works in
+-- dungeons and raids too (see ns.ListFor).
 local CAMP_ITEMS = {
-    [211527] = true, -- Cozy Sleeping Bag
+    [211527] = "indoors", -- Cozy Sleeping Bag
 }
 -- Never camp gear, whatever their text says: gear, quest items, and the
 -- recipes that teach camp objects.
@@ -733,6 +734,9 @@ local NO_ITEMS = {} -- for Eat & drink, which has no items of its own
 function ns.ListFor(key)
     local kind = ns.KIND_BY_KEY[key]
     if kind.combo then return NO_ITEMS end
+    -- In a dungeon or raid, Camp gear only offers what works inside, like
+    -- your sleeping bag (with "Camp gear only where you can camp").
+    if kind.outdoors and db and db.campOutdoorsOnly and IsInInstance() then return ns.indoorCamp or NO_ITEMS end
     return ns.items[kind.list or key]
 end
 
@@ -903,6 +907,10 @@ function ns.Scan()
     end
     for _, list in pairs(ns.hiddenItems) do
         table.sort(list, function(a, b) return a.name < b.name end)
+    end
+    ns.indoorCamp = {}
+    for _, entry in ipairs(ns.items.camp) do
+        if CAMP_ITEMS[entry.itemID] == "indoors" then ns.indoorCamp[#ns.indoorCamp + 1] = entry end
     end
 
     -- Some item text arrives without an event, so look again in a moment.

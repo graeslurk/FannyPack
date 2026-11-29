@@ -1076,7 +1076,7 @@ local function CreateUsingItemsCard(parent)
             return CreateToggle(p, function() return ns.db.hideEmpty end, ns.SetHideEmpty)
         end)
     AddRow(card, L["Camp gear only where you can camp"],
-        L["Hide the Camp gear button in dungeons, raids, cities and inns."],
+        L["Hide the Camp gear button in cities and inns. In dungeons and raids it only shows your sleeping bag."],
         function(p)
             return CreateToggle(p, function() return ns.db.campOutdoorsOnly end, ns.SetCampOutdoorsOnly)
         end)

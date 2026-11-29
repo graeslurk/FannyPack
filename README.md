@@ -82,7 +82,7 @@ just to heal up. Made for **WoW Forever**.
   sleeping bag, tents, chairs and other camp objects), each with its
   cooldown; click one to use it. Right-click it to hide camp gear you don't
   want in the row. It's off the bar in combat by default, and
-  in dungeons, raids, cities and inns, where you can't camp
+  in cities and inns. In dungeons and raids it only offers your sleeping bag
 
 Turn on **Use on your target** to put bandages, cures and scrolls on a friendly
 target instead; with no target, or an enemy targeted, they still go on you.

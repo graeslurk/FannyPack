@@ -1456,9 +1456,12 @@ local function SecureUpdate()
         local outOfCombat, inCombatToo = db.buttons[key], ns.ShowsInCombat(key)
         local hidden = entry ~= nil and HiddenWhileOn(key, entry.itemID)
         button.hiddenWhileOn = hidden
-        -- Camp gear: not where you can't camp. Dungeons and raids, and
-        -- cities and inns, which the game only tells apart as "resting".
-        if kind.outdoors and db.campOutdoorsOnly and (IsInInstance() or IsResting()) then hidden = true end
+        -- Camp gear: not in cities and inns, which the game only tells
+        -- apart as "resting". In dungeons and raids only with something
+        -- that works inside, like a sleeping bag (see ns.ListFor).
+        if kind.outdoors and db.campOutdoorsOnly and (IsResting() or IsInInstance() and entry == nil) then
+            hidden = true
+        end
         local show = ns.IsAvailable(key) and (outOfCombat or inCombatToo) and (entry ~= nil or not db.hideEmpty)
             and not hidden or false
         button:SetAttribute("fp-enabled", show)
