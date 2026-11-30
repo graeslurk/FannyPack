@@ -272,7 +272,8 @@ local PROFILE_DEFAULTS = {
     otherBuffGlow = true, -- the Other buffs button glows while its buff isn't on you
     familiarGlow = true, -- the Familiar button glows while no familiar is out
     cureGlow = true, -- the cure buttons glow while you have a debuff they cure
-    campOutdoorsOnly = true, -- the Camp gear button hides in dungeons, raids, cities and inns
+    campOutdoorsOnly = true, -- the Camp gear button hides in cities and inns, and offers only indoor gear inside
+    itemTooltips = true, -- a line in an item's tooltip when its button isn't on the bar (ns.WhyOffBar)
     glowStyle = "soft", -- the reminder glow: soft (a halo), border, both, or proc (the action bars' sparkle)
     glowStrength = 100, -- how strongly it shows, in percent (50 to 200)
     glowPulse = true, -- false: a steady glow
@@ -1756,6 +1757,7 @@ frame:SetScript("OnEvent", function(self, event, arg1)
         ns.CreateBar()
         ns.Scan()
         ns.UpdateBar()
+        ns.SetUpItemTooltips()
         if ns.InitTour then ns.InitTour() end
         self:RegisterEvent("BAG_UPDATE_DELAYED")
         self:RegisterEvent("GET_ITEM_INFO_RECEIVED")

@@ -1080,6 +1080,12 @@ local function CreateUsingItemsCard(parent)
         function(p)
             return CreateToggle(p, function() return ns.db.campOutdoorsOnly end, ns.SetCampOutdoorsOnly)
         end)
+    AddRow(card, L["Tell me why in tooltips"],
+        L["When you carry an item but its button isn't on the bar, a line in the item's tooltip says why, like \"on the bar while you're bleeding\"."],
+        function(p)
+            return CreateToggle(p, function() return ns.db.itemTooltips end,
+                function(value) ns.db.itemTooltips = value and true or false end)
+        end)
     LayoutCard(card)
     return card
 end
