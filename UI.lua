@@ -586,6 +586,7 @@ local function CreateBarCard(parent)
         function(p)
             return CreateSlider(p, 1, 24, function() return ns.db.perRow end, ns.SetPerRow, 140)
         end)
+    NewsDot(card, "perRow")
     AddRow(card, L["New rows"], L["Where the bar's next rows go."],
         function(p)
             -- Above or below for a bar growing sideways, left or right otherwise.
@@ -1082,17 +1083,20 @@ local function CreateShowingCard(parent)
         function(p)
             return CreateToggle(p, function() return ns.db.hideEmpty end, ns.SetHideEmpty)
         end)
+    NewsDot(card, "hideEmpty")
     AddRow(card, L["Camp gear only where you can camp"],
         L["Hide the Camp gear button in cities and inns. In dungeons and raids it only shows your sleeping bag."],
         function(p)
             return CreateToggle(p, function() return ns.db.campOutdoorsOnly end, ns.SetCampOutdoorsOnly)
         end)
+    NewsDot(card, "campOutdoorsOnly")
     AddRow(card, L["Tell me why in tooltips"],
         L["When you carry an item but its button isn't on the bar, a line in the item's tooltip says why, like \"on the bar while you're bleeding\"."],
         function(p)
             return CreateToggle(p, function() return ns.db.itemTooltips end,
                 function(value) ns.db.itemTooltips = value and true or false end)
         end)
+    NewsDot(card, "itemTooltips")
     LayoutCard(card)
     return card
 end

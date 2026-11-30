@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.11.0
+
+New:
+- **Why isn't it on the bar?** When you carry an item but its button isn't on the bar, the item's tooltip now says why: it shows while you're bleeding, poisoned or diseased (**Hide while on** for cures), when its buff runs out, out of combat, its button is off, you hid the item, or it's camp gear in a city. Turn **Tell me why in tooltips** off on the Buttons page if you'd rather not have the line. The first time Hide while on keeps a cure off the bar, like a Leather Tourniquet you just made, a line in chat says so
+- **Your sleeping bag in dungeons and raids**: with **Camp gear only where you can camp** on, the Camp gear button no longer hides inside; it offers your Cozy Sleeping Bag, and only that. Cities and inns still hide it
+- **Up to 24 buttons per row**, for one long bar with all your custom buttons (thanks, raffle0)
+
+Changed:
+- **When buttons show**: a new card on the Buttons page, under the button list, for **Hide empty buttons**, **Camp gear only where you can camp** and **Tell me why in tooltips**. They used to sit under Using items on the Items page
+- **What's new shows one update at a time**: after a long break the card listed every update and grew past the window. Now it shows the newest, with **Newer** and **Older** to step through the rest; **Got it** still clears them all
+- **Show me** on the What's new card now scrolls to the setting that changed and lights it up for a moment, instead of only opening its page
+
 ## 1.10.0
 
 New:
