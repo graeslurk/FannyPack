@@ -282,7 +282,7 @@ local PROFILE_DEFAULTS = {
     useOnTarget = false, -- bandages and scrolls go on a friendly target instead of always on you
     attached = true, -- the bar moves along with the player frame
     direction = "LEFT", -- the way the bar grows from its first button: RIGHT, LEFT, DOWN or UP
-    perRow = 12, -- buttons per row before the bar wraps; 12 or more keeps one row
+    perRow = 12, -- buttons per row before the bar wraps (1 to 24)
     order = {}, -- button keys from the first button on; filled in from ns.KINDS
     lowStock = {}, -- [button key] = warn at this many or fewer; unset: the kind's default
     hideWhileOn = {}, -- [reminder: wellFed, elixir, scroll, otherBuff, familiar, weapon] = true: its buttons hide

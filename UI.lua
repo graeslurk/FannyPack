@@ -584,7 +584,7 @@ local function CreateBarCard(parent)
     AddRow(card, L["Buttons per row"],
         L["The bar starts a new row after this many buttons. For a bar growing up or down, it's per column."],
         function(p)
-            return CreateSlider(p, 1, 12, function() return ns.db.perRow end, ns.SetPerRow, 140)
+            return CreateSlider(p, 1, 24, function() return ns.db.perRow end, ns.SetPerRow, 140)
         end)
     AddRow(card, L["New rows"], L["Where the bar's next rows go."],
         function(p)
