@@ -1046,7 +1046,7 @@ local function CreateMacrosCard(parent)
     return card
 end
 
--- How items are used: on a target or you, and when buttons hide.
+-- How items are used: on a target or you, and which stone or oil first.
 local function CreateUsingItemsCard(parent)
     local card = CreateCard(parent, L["Using items"], CARD_WIDTH)
     AddRow(card, L["Use on your target"],
@@ -1071,6 +1071,13 @@ local function CreateUsingItemsCard(parent)
             return CreateSegmented(p, choices, ns.WeaponPreference, ns.SetWeaponPreference, 90)
         end, true)
     NewsDot(card, "weaponPreference")
+    LayoutCard(card)
+    return card
+end
+
+-- When a button is on the bar and when it isn't, under the button list.
+local function CreateShowingCard(parent)
+    local card = CreateCard(parent, L["When buttons show"], CARD_WIDTH)
     AddRow(card, L["Hide empty buttons"], L["Hide buttons for things you don't carry, instead of fading them."],
         function(p)
             return CreateToggle(p, function() return ns.db.hideEmpty end, ns.SetHideEmpty)
@@ -2416,7 +2423,7 @@ end
 -- The sidebar's pages and the cards on each.
 local PAGES = {
     { key = "buttons", title = L["Buttons"], subtitle = L["Order, combat & hotkeys"], icon = "icon-list",
-        cards = { CreateButtonsCard } },
+        cards = { CreateButtonsCard, CreateShowingCard } },
     { key = "custom", title = L["Custom"], subtitle = L["Your own buttons"], icon = "icon-plus",
         cards = { CreateCustomIntroCard }, sync = SyncCustomCards },
     { key = "items", title = L["Items"], subtitle = L["Hiding, macros & using items"], icon = "icon-items",

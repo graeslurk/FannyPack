@@ -95,7 +95,7 @@ The first time a cure is kept off the bar like this, a line in chat says so.
 **Why isn't it on the bar?** When you carry an item but its button isn't on
 the bar, the item's tooltip says why: it shows while you're bleeding, out of
 combat, its button is off, or you hid the item. Turn **Tell me why in
-tooltips** off on the Items page if you'd rather not have the line.
+tooltips** off on the Buttons page if you'd rather not have the line.
 
 **Make the glow easy to see** on the options' Reminders page: a soft halo,
 a border tight around the button (clear on any ground), both, or the action
