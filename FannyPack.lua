@@ -272,7 +272,8 @@ local PROFILE_DEFAULTS = {
     otherBuffGlow = true, -- the Other buffs button glows while its buff isn't on you
     familiarGlow = true, -- the Familiar button glows while no familiar is out
     cureGlow = true, -- the cure buttons glow while you have a debuff they cure
-    campOutdoorsOnly = true, -- the Camp gear button hides in dungeons, raids, cities and inns
+    campOutdoorsOnly = true, -- the Camp gear button hides in cities and inns, and offers only indoor gear inside
+    itemTooltips = true, -- a line in an item's tooltip when its button isn't on the bar (ns.WhyOffBar)
     glowStyle = "soft", -- the reminder glow: soft (a halo), border, both, or proc (the action bars' sparkle)
     glowStrength = 100, -- how strongly it shows, in percent (50 to 200)
     glowPulse = true, -- false: a steady glow
@@ -281,7 +282,7 @@ local PROFILE_DEFAULTS = {
     useOnTarget = false, -- bandages and scrolls go on a friendly target instead of always on you
     attached = true, -- the bar moves along with the player frame
     direction = "LEFT", -- the way the bar grows from its first button: RIGHT, LEFT, DOWN or UP
-    perRow = 12, -- buttons per row before the bar wraps; 12 or more keeps one row
+    perRow = 12, -- buttons per row before the bar wraps (1 to 24)
     order = {}, -- button keys from the first button on; filled in from ns.KINDS
     lowStock = {}, -- [button key] = warn at this many or fewer; unset: the kind's default
     hideWhileOn = {}, -- [reminder: wellFed, elixir, scroll, otherBuff, familiar, weapon] = true: its buttons hide
@@ -502,9 +503,10 @@ local usableOutOfCombat = {}
 -- Toxin Study...), which aren't all consumables. Known by "campfire",
 -- "camping" or "camp feature" in the name or the "Use:" line, or a name
 -- starting with "Camp ", and a few by their IDs. Not just "camp": the
--- Hearthstone "returns you to Camp Taurajo".
+-- Hearthstone "returns you to Camp Taurajo". "indoors": it works in
+-- dungeons and raids too (see ns.ListFor).
 local CAMP_ITEMS = {
-    [211527] = true, -- Cozy Sleeping Bag
+    [211527] = "indoors", -- Cozy Sleeping Bag
 }
 -- Never camp gear, whatever their text says: gear, quest items, and the
 -- recipes that teach camp objects.
@@ -733,6 +735,9 @@ local NO_ITEMS = {} -- for Eat & drink, which has no items of its own
 function ns.ListFor(key)
     local kind = ns.KIND_BY_KEY[key]
     if kind.combo then return NO_ITEMS end
+    -- In a dungeon or raid, Camp gear only offers what works inside, like
+    -- your sleeping bag (with "Camp gear only where you can camp").
+    if kind.outdoors and db and db.campOutdoorsOnly and IsInInstance() then return ns.indoorCamp or NO_ITEMS end
     return ns.items[kind.list or key]
 end
 
@@ -903,6 +908,10 @@ function ns.Scan()
     end
     for _, list in pairs(ns.hiddenItems) do
         table.sort(list, function(a, b) return a.name < b.name end)
+    end
+    ns.indoorCamp = {}
+    for _, entry in ipairs(ns.items.camp) do
+        if CAMP_ITEMS[entry.itemID] == "indoors" then ns.indoorCamp[#ns.indoorCamp + 1] = entry end
     end
 
     -- Some item text arrives without an event, so look again in a moment.
@@ -1748,6 +1757,7 @@ frame:SetScript("OnEvent", function(self, event, arg1)
         ns.CreateBar()
         ns.Scan()
         ns.UpdateBar()
+        ns.SetUpItemTooltips()
         if ns.InitTour then ns.InitTour() end
         self:RegisterEvent("BAG_UPDATE_DELAYED")
         self:RegisterEvent("GET_ITEM_INFO_RECEIVED")

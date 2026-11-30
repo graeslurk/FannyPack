@@ -1454,13 +1454,18 @@ local function SecureUpdate()
 
         -- Out of combat, in combat, or both (see LAYOUT).
         local outOfCombat, inCombatToo = db.buttons[key], ns.ShowsInCombat(key)
-        local hidden = entry ~= nil and HiddenWhileOn(key, entry.itemID)
-        button.hiddenWhileOn = hidden
-        -- Camp gear: not where you can't camp. Dungeons and raids, and
-        -- cities and inns, which the game only tells apart as "resting".
-        if kind.outdoors and db.campOutdoorsOnly and (IsInInstance() or IsResting()) then hidden = true end
+        local whileOn = entry ~= nil and HiddenWhileOn(key, entry.itemID)
+        button.hiddenWhileOn = whileOn
+        -- Camp gear: not in cities and inns, which the game only tells
+        -- apart as "resting". In dungeons and raids only with something
+        -- that works inside, like a sleeping bag (see ns.ListFor).
+        local camp = kind.outdoors and db.campOutdoorsOnly and (IsResting() or IsInInstance() and entry == nil)
         local show = ns.IsAvailable(key) and (outOfCombat or inCombatToo) and (entry ~= nil or not db.hideEmpty)
-            and not hidden or false
+            and not (whileOn or camp) or false
+        -- For the item tooltips (ns.WhyOffBar): when it's on the bar, or why not.
+        button.onBarOut, button.onBarIn = show and outOfCombat or false, show and inCombatToo or false
+        button.offWhy = not ns.IsAvailable(key) and "class" or not (outOfCombat or inCombatToo) and "off"
+            or whileOn and "on" or camp and "camp" or nil
         button:SetAttribute("fp-enabled", show)
         button:SetAttribute("fp-outofcombat", outOfCombat and true or false)
         button:SetAttribute("fp-incombat", inCombatToo and true or false)
@@ -1693,9 +1698,104 @@ function ns.GlowingButton()
     end
 end
 
+-- Why an item in your bags isn't on the bar right now, as a line for its
+-- tooltip, or nil while a button shows it (even if that button uses
+-- another of its items first) or when no button is for it.
+local CURE_WHEN = {
+    Poison = L["Fanny Pack: on the bar while you're poisoned (Hide while on, Reminders page)"],
+    Disease = L["Fanny Pack: on the bar while you have a disease (Hide while on, Reminders page)"],
+    Bleed = L["Fanny Pack: on the bar while you're bleeding (Hide while on, Reminders page)"],
+}
+local function HasItem(list, itemID)
+    for _, entry in ipairs(list or {}) do
+        if entry.itemID == itemID then return true end
+    end
+    return false
+end
+function ns.WhyOffBar(itemID)
+    if not bar or not ns.db.itemTooltips then return nil end
+    local why, off
+    for _, kind in ipairs(ns.KINDS) do
+        local key, button = kind.key, buttons[kind.key]
+        local mine, hiddenHere = false, false
+        for _, part in ipairs(kind.combo or { key }) do
+            mine = mine or HasItem(ns.ListFor(part), itemID)
+            hiddenHere = hiddenHere or HasItem(ns.HiddenFor(part), itemID)
+        end
+        if not button or not ns.IsAvailable(key) then -- another class's button
+            mine, hiddenHere = false, false
+        end
+        if mine then
+            if inCombat and button.onBarIn or not inCombat and button.onBarOut then return nil end
+            local reason = button.offWhy
+            if inCombat and reason ~= "off" and not ns.ShowsInCombat(key) then
+                why = why or L["Fanny Pack: on the bar out of combat"]
+            elseif reason == "on" then
+                why = why or kind.cure and CURE_WHEN[kind.cure]
+                    or REMINDER_OF[key] == "weapon" and L["Fanny Pack: on the bar when your weapon needs it (Hide while on, Reminders page)"]
+                    or L["Fanny Pack: on the bar when its buff runs out (Hide while on, Reminders page)"]
+            elseif reason == "camp" then
+                why = why or L["Fanny Pack: not on the bar in cities and inns"]
+            elseif reason == "off" then
+                if not kind.combo then off = off or L["Fanny Pack: the %s button is off (Buttons page)"]:format(kind.name) end
+            elseif not inCombat and button.onBarIn then
+                why = why or L["Fanny Pack: on the bar in combat"]
+            end
+        elseif hiddenHere and not kind.combo and not kind.list then
+            why = why or L["Fanny Pack: hidden from the %s button (Items page)"]:format(kind.name)
+        end
+    end
+    if not why and not off and ns.db.campOutdoorsOnly and HasItem(ns.items.camp, itemID)
+        and IsInInstance() and not HasItem(ns.ListFor("camp"), itemID) then
+        why = L["Fanny Pack: not on the bar in dungeons and raids"]
+    end
+    return why or off
+end
+
+local function AddTooltipLine(tooltip, data)
+    if tooltip ~= GameTooltip or not data or type(data.id) ~= "number" then return end
+    local ok, line = pcall(ns.WhyOffBar, data.id)
+    if ok and line then tooltip:AddLine(line, C.muted[1], C.muted[2], C.muted[3], true) end
+end
+
+function ns.SetUpItemTooltips()
+    if TooltipDataProcessor and Enum.TooltipDataType then
+        TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Item, AddTooltipLine)
+    elseif GameTooltip:HasScript("OnTooltipSetItem") then
+        GameTooltip:HookScript("OnTooltipSetItem", function(tooltip)
+            local _, link = tooltip:GetItem()
+            local itemID = link and C_Item.GetItemInfoInstant(link)
+            if itemID then AddTooltipLine(tooltip, { id = itemID }) end
+        end)
+    end
+end
+
+-- Once per character for each cure button: when "Hide while on" keeps it
+-- off the bar, say so in chat, so a tourniquet you pick up doesn't seem lost.
+local CURE_TOLD = {
+    Poison = L["your %s goes on the bar while you're poisoned. To keep it there, turn off Hide while on for Cures on the Reminders page."],
+    Disease = L["your %s goes on the bar while you have a disease. To keep it there, turn off Hide while on for Cures on the Reminders page."],
+    Bleed = L["your %s goes on the bar while you're bleeding. To keep it there, turn off Hide while on for Cures on the Reminders page."],
+}
+local function TellHiddenCures()
+    local charDB = ns.charDB
+    if not charDB then return end
+    charDB.toldWhileOn = charDB.toldWhileOn or {}
+    for key, button in pairs(buttons) do
+        local cure = button.kind.cure
+        if cure and button.hiddenWhileOn and button.offWhy == "on" and ns.db.buttons[key]
+            and not charDB.toldWhileOn[key] and button.itemID then
+            charDB.toldWhileOn[key] = true
+            local _, link = C_Item.GetItemInfo(button.itemID)
+            ns.Print(CURE_TOLD[cure], link or button.kind.name)
+        end
+    end
+end
+
 function ns.UpdateBar()
     if not bar then return end
     SecureUpdate()
+    if not InCombatLockdown() then TellHiddenCures() end
     ns.UpdateFade()
     for _, button in pairs(buttons) do
         ApplyStyle(button)

@@ -499,19 +499,19 @@ end
 -- added, or of the card for a card that is one setting (NewsCardDot),
 -- shown while a point on the What's new card names its key (point.setting
 -- in News.lua), so until "Got it". As Pocket Goblin's.
-local newsDots = {} -- { dot, key }
+local newsDots = {} -- { dot, key, card, row (nil for a card dot) }
 local function NewsDot(card, key)
     local row = card.rows[#card.rows]
     row.newsDot = Icon(card, "circle", 7, C.gold)
     row.newsDot:Hide()
-    newsDots[#newsDots + 1] = { row.newsDot, key }
+    newsDots[#newsDots + 1] = { row.newsDot, key, card, row }
 end
 
 local function NewsCardDot(card, key)
     local dot = Icon(card, "circle", 7, C.gold)
     dot:SetPoint("LEFT", card.title, "RIGHT", 6, 0)
     dot:Hide()
-    newsDots[#newsDots + 1] = { dot, key }
+    newsDots[#newsDots + 1] = { dot, key, card }
 end
 
 local function UpdateNewsDots()
@@ -584,8 +584,9 @@ local function CreateBarCard(parent)
     AddRow(card, L["Buttons per row"],
         L["The bar starts a new row after this many buttons. For a bar growing up or down, it's per column."],
         function(p)
-            return CreateSlider(p, 1, 12, function() return ns.db.perRow end, ns.SetPerRow, 140)
+            return CreateSlider(p, 1, 24, function() return ns.db.perRow end, ns.SetPerRow, 140)
         end)
+    NewsDot(card, "perRow")
     AddRow(card, L["New rows"], L["Where the bar's next rows go."],
         function(p)
             -- Above or below for a bar growing sideways, left or right otherwise.
@@ -1046,7 +1047,7 @@ local function CreateMacrosCard(parent)
     return card
 end
 
--- How items are used: on a target or you, and when buttons hide.
+-- How items are used: on a target or you, and which stone or oil first.
 local function CreateUsingItemsCard(parent)
     local card = CreateCard(parent, L["Using items"], CARD_WIDTH)
     AddRow(card, L["Use on your target"],
@@ -1071,15 +1072,31 @@ local function CreateUsingItemsCard(parent)
             return CreateSegmented(p, choices, ns.WeaponPreference, ns.SetWeaponPreference, 90)
         end, true)
     NewsDot(card, "weaponPreference")
+    LayoutCard(card)
+    return card
+end
+
+-- When a button is on the bar and when it isn't, under the button list.
+local function CreateShowingCard(parent)
+    local card = CreateCard(parent, L["When buttons show"], CARD_WIDTH)
     AddRow(card, L["Hide empty buttons"], L["Hide buttons for things you don't carry, instead of fading them."],
         function(p)
             return CreateToggle(p, function() return ns.db.hideEmpty end, ns.SetHideEmpty)
         end)
+    NewsDot(card, "hideEmpty")
     AddRow(card, L["Camp gear only where you can camp"],
-        L["Hide the Camp gear button in dungeons, raids, cities and inns."],
+        L["Hide the Camp gear button in cities and inns. In dungeons and raids it only shows your sleeping bag."],
         function(p)
             return CreateToggle(p, function() return ns.db.campOutdoorsOnly end, ns.SetCampOutdoorsOnly)
         end)
+    NewsDot(card, "campOutdoorsOnly")
+    AddRow(card, L["Tell me why in tooltips"],
+        L["When you carry an item but its button isn't on the bar, a line in the item's tooltip says why, like \"on the bar while you're bleeding\"."],
+        function(p)
+            return CreateToggle(p, function() return ns.db.itemTooltips end,
+                function(value) ns.db.itemTooltips = value and true or false end)
+        end)
+    NewsDot(card, "itemTooltips")
     LayoutCard(card)
     return card
 end
@@ -2410,7 +2427,7 @@ end
 -- The sidebar's pages and the cards on each.
 local PAGES = {
     { key = "buttons", title = L["Buttons"], subtitle = L["Order, combat & hotkeys"], icon = "icon-list",
-        cards = { CreateButtonsCard } },
+        cards = { CreateButtonsCard, CreateShowingCard } },
     { key = "custom", title = L["Custom"], subtitle = L["Your own buttons"], icon = "icon-plus",
         cards = { CreateCustomIntroCard }, sync = SyncCustomCards },
     { key = "items", title = L["Items"], subtitle = L["Hiding, macros & using items"], icon = "icon-items",
@@ -2536,15 +2553,91 @@ local function CreateNewsCard(parent)
     local headings, points = {}, {}
     local shownHeadings, shownPoints = 0, 0
 
+    local index = 1 -- the update shown, 1 = the newest
     local gotIt = CreateButton(card, L["Got it"], 90, "primary")
     gotIt:SetScript("OnClick", function()
         ns.DismissNews()
+        index = 1
         LayoutPage(currentPage)
     end)
+
+    -- More than one update since you last looked: one at a time, newest
+    -- first, so the card stays the size of one and fits the window.
+    local count = Text(card, 12, C.muted)
+    local function NavLink(label, step)
+        local link = CreateFrame("Button", nil, card)
+        link.label = Text(link, 12, C.accent)
+        link.label:SetPoint("CENTER")
+        link.label:SetText(label)
+        link:SetSize(link.label:GetStringWidth() + 8, 18)
+        link:SetScript("OnEnter", function(self) self.label:SetTextColor(C.accentHover[1], C.accentHover[2], C.accentHover[3]) end)
+        link:SetScript("OnLeave", function(self) self.label:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end)
+        link:SetScript("OnClick", function()
+            index = index + step
+            LayoutPage(currentPage)
+        end)
+        return link
+    end
+    local newer = NavLink(L["< Newer"], -1)
+    local older = NavLink(L["Older >"], 1)
+    older:SetPoint("TOPRIGHT", card, "TOPRIGHT", -16, -18)
+    count:SetPoint("RIGHT", older, "LEFT", -6, 0)
+    newer:SetPoint("RIGHT", count, "LEFT", -6, 0)
 
     local function Heading(i)
         if not headings[i] then headings[i] = Text(card, 12, C.gold) end
         return headings[i]
+    end
+
+    -- Lights up a setting's row (or a whole card) in gold for a moment,
+    -- then fades. As Pocket Goblin's.
+    local function Flash(target, row)
+        if not target.flash then
+            local flash = target:CreateTexture(nil, "BACKGROUND", nil, 3)
+            flash:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 0.16)
+            local fade = flash:CreateAnimationGroup()
+            local alpha = fade:CreateAnimation("Alpha")
+            alpha:SetFromAlpha(1)
+            alpha:SetToAlpha(0)
+            alpha:SetStartDelay(1.2)
+            alpha:SetDuration(1.2)
+            fade:SetScript("OnFinished", function() flash:Hide() end)
+            target.flash, target.flashFade = flash, fade
+        end
+        local flash = target.flash
+        flash:ClearAllPoints()
+        if row then
+            flash:SetPoint("TOPLEFT", row.title, "TOPLEFT", -10, 8)
+            flash:SetPoint("RIGHT", target, "RIGHT", -10, 0)
+            flash:SetPoint("BOTTOM", row.desc or row.title, "BOTTOM", 0, -8)
+        else
+            flash:SetPoint("TOPLEFT", 2, -2)
+            flash:SetPoint("BOTTOMRIGHT", -2, 2)
+        end
+        target.flashFade:Stop()
+        flash:SetAlpha(1)
+        flash:Show()
+        target.flashFade:Play()
+    end
+
+    -- "Show me" on a point about a setting: scroll the page to its row or
+    -- card (a little below the top) and light it up. Only ones shown.
+    local function ShowSetting(pageKey, key)
+        local page = pages[pageKey]
+        for _, item in ipairs(newsDots) do
+            local target, row = item[3], item[4]
+            local anchor = row and row.title or target
+            if item[2] == key and anchor:IsVisible() then
+                local top, anchorTop = page.content:GetTop(), anchor:GetTop()
+                if top and anchorTop then
+                    page.scroll:SetVerticalScroll(math.max(0, math.min(page.scroll:GetVerticalScrollRange(),
+                        top - anchorTop - (row and 60 or 20))))
+                    page.scroll.UpdateScrollBar()
+                end
+                Flash(target, row)
+                return
+            end
+        end
     end
 
     local function Point(i)
@@ -2559,7 +2652,11 @@ local function CreateNewsCard(parent)
         point.link:SetScript("OnEnter", function(self) self.label:SetTextColor(C.accentHover[1], C.accentHover[2], C.accentHover[3]) end)
         point.link:SetScript("OnLeave", function(self) self.label:SetTextColor(C.accent[1], C.accent[2], C.accent[3]) end)
         point.link:SetScript("OnClick", function(self)
-            if self.page and pages[self.page] then SelectPage(self.page) end
+            if not (self.page and pages[self.page]) then return end
+            SelectPage(self.page)
+            local pageKey, setting = self.page, self.setting
+            -- The page lays itself out as it's shown; positions are ready a frame later.
+            if setting then C_Timer.After(0, function() ShowSetting(pageKey, setting) end) end
         end)
         points[i] = point
         return point
@@ -2569,7 +2666,12 @@ local function CreateNewsCard(parent)
     function card:Fill(news)
         shownHeadings, shownPoints = 0, 0
         self.order = {}
-        for _, entry in ipairs(news) do
+        index = math.max(1, math.min(index, #news))
+        local several = #news > 1
+        count:SetText(several and L["%d of %d"]:format(index, #news) or "")
+        newer:SetShown(several and index > 1)
+        older:SetShown(several and index < #news)
+        for _, entry in ipairs({ news[index] }) do
             shownHeadings = shownHeadings + 1
             local heading = Heading(shownHeadings)
             heading:SetText(L["Version %s"]:format(entry.version))
@@ -2579,6 +2681,7 @@ local function CreateNewsCard(parent)
                 local point = Point(shownPoints)
                 point.text:SetText(BULLET .. info.text)
                 point.link.page = info.page
+                point.link.setting = info.setting
                 point.link:SetShown(info.page ~= nil)
                 self.order[#self.order + 1] = point
             end

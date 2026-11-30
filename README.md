@@ -82,7 +82,7 @@ just to heal up. Made for **WoW Forever**.
   sleeping bag, tents, chairs and other camp objects), each with its
   cooldown; click one to use it. Right-click it to hide camp gear you don't
   want in the row. It's off the bar in combat by default, and
-  in dungeons, raids, cities and inns, where you can't camp
+  in cities and inns. In dungeons and raids it only offers your sleeping bag
 
 Turn on **Use on your target** to put bandages, cures and scrolls on a friendly
 target instead; with no target, or an enemy targeted, they still go on you.
@@ -90,6 +90,12 @@ target instead; with no target, or an enemy targeted, they still go on you.
 Turn on **Hide while on** for a reminder and its buttons stay off the bar
 while the buff is on you, coming back when it's gone or running out. For the
 cures, it keeps them off the bar until you have a poison, disease or bleed.
+The first time a cure is kept off the bar like this, a line in chat says so.
+
+**Why isn't it on the bar?** When you carry an item but its button isn't on
+the bar, the item's tooltip says why: it shows while you're bleeding, out of
+combat, its button is off, or you hid the item. Turn **Tell me why in
+tooltips** off on the Buttons page if you'd rather not have the line.
 
 **Make the glow easy to see** on the options' Reminders page: a soft halo,
 a border tight around the button (clear on any ground), both, or the action
