@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.1
+
+Fixed:
+- **The bandage cooldown follows who you'd bandage**: with **Use on your target** on, the Bandages button now shows the Recently Bandaged of your friendly target, like your pet or another player, instead of always your own. With no target, an enemy targeted or a dead friend targeted, it shows yours, the same as where a click puts the bandage
+
 ## 1.11.0
 
 New:

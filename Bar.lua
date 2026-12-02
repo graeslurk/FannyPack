@@ -457,20 +457,37 @@ local function Readable(value)
     return not (issecretvalue and issecretvalue(value))
 end
 
--- The Recently Bandaged debuff on you: its duration and when it ends (nil
--- if you don't have it, or the game won't say).
-local function RecentlyBandaged()
-    if C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
+-- Who the bandage button bandages, like its macro: your friendly, living
+-- target with "Use on your target" on, otherwise you.
+local function BandageUnit()
+    if ns.db.useOnTarget and UnitExists("target") and UnitCanAssist("player", "target")
+        and not UnitIsDeadOrGhost("target") then
+        return "target"
+    end
+    return "player"
+end
+
+-- The Recently Bandaged debuff on a unit: its duration and when it ends
+-- (nil if it doesn't have it, or the game won't say).
+local function RecentlyBandaged(unit)
+    if unit == "player" and C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID then
         local ok, aura = AskAura(C_UnitAuras.GetPlayerAuraBySpellID, RECENTLY_BANDAGED)
         if ok and aura and Readable(aura.duration) and Readable(aura.expirationTime) then
             return aura.duration, aura.expirationTime
         end
         return nil
     end
+    local name = ns.SpellName(RECENTLY_BANDAGED) or "Recently Bandaged"
+    if C_UnitAuras and C_UnitAuras.GetAuraDataBySpellName then
+        local ok, aura = AskAura(C_UnitAuras.GetAuraDataBySpellName, unit, name, "HARMFUL")
+        if ok and aura and Readable(aura.duration) and Readable(aura.expirationTime) then
+            return aura.duration, aura.expirationTime
+        end
+        return nil
+    end
     if AuraUtil and AuraUtil.FindAuraByName then
-        local name = ns.SpellName(RECENTLY_BANDAGED) or "Recently Bandaged"
-        local _, _, _, _, auraDuration, expiration = AuraUtil.FindAuraByName(name, "player", "HARMFUL")
-        return auraDuration, expiration
+        local ok, _, _, _, _, auraDuration, expiration = pcall(AuraUtil.FindAuraByName, name, unit, "HARMFUL")
+        if ok then return auraDuration, expiration end
     end
 end
 
@@ -483,9 +500,10 @@ local function UpdateCooldown(button)
         end
     end
 
-    -- Recently Bandaged lasts longer than the bandage's own cooldown.
+    -- Recently Bandaged lasts longer than the bandage's own cooldown. On
+    -- whoever the bandage would go on: your target, or you.
     if button.kind.key == "bandage" then
-        local auraDuration, expiration = RecentlyBandaged()
+        local auraDuration, expiration = RecentlyBandaged(BandageUnit())
         if auraDuration and auraDuration > 0 and expiration and expiration > start + duration then
             start, duration = expiration - auraDuration, auraDuration
         end
@@ -2316,7 +2334,8 @@ events:RegisterEvent("UPDATE_BINDINGS")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_UPDATE_RESTING") -- into or out of a city or inn, for the Camp gear button
 events:RegisterUnitEvent("UNIT_PET", "player")
-events:RegisterUnitEvent("UNIT_AURA", "player")
+events:RegisterUnitEvent("UNIT_AURA", "player", "target") -- the target's for Recently Bandaged
+events:RegisterEvent("PLAYER_TARGET_CHANGED") -- the bandage button shows the target's Recently Bandaged
 events:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player") -- weapons swapped, stones and oils on or off
 pcall(events.RegisterEvent, events, "WEAPON_ENCHANT_CHANGED")
 -- A stone or oil wearing off doesn't always send an event, and Well Fed
@@ -2360,8 +2379,11 @@ C_Timer.NewTicker(10, function()
     CheckHideWhileOn()
 end)
 
-events:SetScript("OnEvent", function(_, event)
-    if event == "PLAYER_REGEN_ENABLED" then
+events:SetScript("OnEvent", function(_, event, unit)
+    if event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" and unit == "target" then
+        -- Only the bandage button cares about your target's auras.
+        if bar and buttons.bandage then UpdateLook(buttons.bandage) end
+    elseif event == "PLAYER_REGEN_ENABLED" then
         inCombat = false
         if picker and picker:IsShown() and not ns.db.buttons[picker.owner.kind.key] then
             picker:Hide() -- its button only shows in combat
