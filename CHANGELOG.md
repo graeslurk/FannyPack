@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.12.0
+
+New:
+- **Pet button** (hunters only): one click does what your pet needs. With no pet out it calls it, with a dead pet it revives it, even one you've walked away from or logged out with, and otherwise it feeds it. It uses the lowest-level food that still makes your pet as happy as food can, raw meat and fish included and never buff food, and shows how much of it you have; right-click to pick another. A food your pet refuses as too low is greyed out and skipped from then on. It glows gold while your pet is unhappy, dead or not out (not in cities and inns), and silver while it's only content, with its own **Pet** row on the Reminders page; **Hide while on** keeps it off the bar while your pet is happy. Pets can't eat in a fight, so it's off the bar in combat by default
+- **Explosives button**: Engineering's bombs, grenades, dynamite, land mines and sapper charges, the one that does the most damage first. A Goblin Sapper Charge hurts you too, so the button only uses it when you have nothing else, unless you pick it. Seaforium charges and fireworks stay off it. On an existing profile both new buttons start at the end of the bar; drag them into place on the Buttons page
+
 ## 1.11.1
 
 Fixed:

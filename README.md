@@ -1,8 +1,9 @@
 # Fanny Pack
 
 One small bar on your hip for everything you reach for between and during
-fights: bandages, First Aid cures, healthstones, potions, elixirs, scrolls,
-buff drinks, weapon stones and oils, food, drinks, buff food and camp gear.
+fights: bandages, First Aid cures, healthstones, potions, explosives,
+elixirs, scrolls, buff drinks, weapon stones and oils, food, drinks, buff
+food, your pet's food and camp gear.
 Plain food and Well Fed food get separate buttons, so you never waste a feast
 just to heal up. Made for **WoW Forever**.
 
@@ -14,6 +15,8 @@ just to heal up. Made for **WoW Forever**.
   while you're not Well Fed
 - **Stones, oils, poisons and mage imbue scrolls in one click**: no more
   clicking the item and then your weapon
+- **One button for your pet** (hunters): it calls your pet, revives it or
+  feeds it, whichever it needs, and glows while your pet is unhappy
 - **Neat in combat**: food and drink step aside during a fight and the rest
   of the bar closes up
 - **Picks the right item for you**: each button uses the best one you carry
@@ -40,6 +43,10 @@ just to heal up. Made for **WoW Forever**.
   so you can keep it and a mana potion ready
 - **Other potion**: every potion that isn't a health or mana potion, such as
   protection, Free Action, Swiftness and Rage potions
+- **Explosives**: Engineering's bombs, grenades, dynamite, land mines and
+  sapper charges, the one that does the most damage first. A Goblin Sapper
+  Charge hurts you too, so the button only uses it when you have nothing
+  else, unless you pick it. Seaforium charges and fireworks stay off it
 - **Elixir** and **Second elixir**: elixirs and flasks. The second one takes
   the best elixir the first doesn't use. They glow while their buff isn't on
   you
@@ -78,6 +85,16 @@ just to heal up. Made for **WoW Forever**.
 - **Buff food**: food that makes you *Well Fed*, kept apart from your
   everyday food. It glows gold while you're not Well Fed, and silver when
   Well Fed is running out
+- **Pet** (hunters only): one click does what your pet needs. With no pet
+  out it calls it, with a dead pet it revives it, even one you've walked
+  away from or logged out with, and otherwise it feeds it. It uses the
+  lowest-level food that still makes your pet as happy as food can, so your
+  better food stays yours, raw meat and fish included and never buff food;
+  right-click to pick another. A food your pet refuses as too low is greyed
+  out and skipped from then on. It glows gold while your pet is unhappy,
+  dead or not out (not in cities and inns), and silver while it's only
+  content. Pets can't eat in a fight, so it's off the bar in combat by
+  default
 - **Camp gear**: click it and a row opens with all your camp gear (your
   sleeping bag, tents, chairs and other camp objects), each with its
   cooldown; click one to use it. Right-click it to hide camp gear you don't
