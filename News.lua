@@ -13,6 +13,16 @@ local L = ns.L
 -- row or card) that gets a dot, and the one class it's for (see ForYourClass).
 ns.WHATS_NEW = {
     {
+        version = "1.12.0",
+        chat = L["an Explosives button, and a Pet button for hunters"],
+        points = {
+            { text = L["Pet: one button calls your pet, revives it or feeds it, whichever it needs, and glows while your pet is unhappy."],
+                page = "buttons", class = "HUNTER" },
+            { text = L["Explosives: a new button for bombs, grenades and dynamite, sapper charges last."],
+                page = "buttons" },
+        },
+    },
+    {
         version = "1.11.0",
         chat = L["tooltips that say why an item isn't on the bar, your sleeping bag in dungeons, and up to 24 buttons per row"],
         points = {

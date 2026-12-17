@@ -29,6 +29,7 @@ ns.AddTranslations("ruRU", {
     ["%d+ min"] = "%d+ мин",
     ["%d+ hour"] = "%d+ ч%.",
     ["bleed"] = "кровотечение",
+    ["damage"] = "урон", -- explosives: "...урона от огня"; Trade Goods > Explosives finds them in any language
 
     -- Button names (also used by the key bindings).
     ["Healthstone"] = "Камень здоровья",
@@ -41,6 +42,8 @@ ns.AddTranslations("ruRU", {
     ["Rune"] = "Руна",
     ["Mana gem"] = "Самоцвет маны",
     ["Other potion"] = "Другое зелье",
+    ["Explosives"] = "Взрывчатка",
+    ["Pet"] = "Питомец",
     ["Elixir"] = "Эликсир",
     ["Second elixir"] = "Второй эликсир",
     ["Scroll"] = "Свиток",

@@ -1281,6 +1281,9 @@ local REMINDERS = {
     { name = L["Other buffs"], icon = 21151, minutes = "otherBuff", setting = "otherBuffGlow", set = "SetOtherBuffGlow" },
     { name = L["Familiars"], icon = 277483, minutes = "familiar", setting = "familiarGlow", set = "SetFamiliarGlow",
         class = "MAGE" },
+    -- Gold while your pet is unhappy, dead or not out, silver while it's
+    -- only content; "Hide while on": off the bar while it's happy.
+    { name = L["Pet"], icon = 117, minutes = "pet", setting = "petGlow", set = "SetPetGlow", class = "HUNTER" },
     { name = L["Weapons"], icon = 2862, minutes = "weapon", setting = "weaponGlow", set = "SetWeaponGlow" },
     -- No "running out" for cures: they're for a debuff you have, not a buff.
     { name = L["Cures"], icon = 6452, minutes = "cure", setting = "cureGlow", set = "SetCureGlow" },

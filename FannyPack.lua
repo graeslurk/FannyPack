@@ -50,6 +50,8 @@ ns.KINDS = {
     { key = "rune", name = L["Rune"], icon = 12662, lowStock = 2 }, -- see RUNES
     { key = "manaGem", name = L["Mana gem"], icon = 5514, class = "MAGE" }, -- see MANA_GEMS
     { key = "otherPotion", name = L["Other potion"], icon = 5634 }, -- potions that aren't health or mana, see Classify
+    -- Engineering's bombs, grenades, dynamite and sapper charges (see IsExplosive).
+    { key = "explosive", name = L["Explosives"], icon = 15993, lowStock = 3 }, -- Thorium Grenade
     { key = "elixir", name = L["Elixir"], icon = 2454, buff = true }, -- elixirs and flasks, see Classify
     { key = "elixir2", name = L["Second elixir"], icon = 5997, list = "elixir", buff = true },
     { key = "scroll", name = L["Scroll"], icon = 1181, self = true, buff = true }, -- see SCROLLS
@@ -66,6 +68,13 @@ ns.KINDS = {
     { key = "eatDrink", name = L["Eat & drink"], icon = 117, combo = { "food", "drink" }, eating = true, lowStock = 5 },
     -- food whose tooltip mentions Well Fed
     { key = "buffFood", name = L["Buff food"], icon = 6888, eating = true, lowStock = 2 },
+    -- Hunters: calls your pet, revives it or feeds it, whichever it needs
+    -- (see ns.PetMacroText). Its items are the food your pet eats, by the
+    -- game's own check (see ns.Scan). spellIcon: a spell whose icon it shows
+    -- with no food. Feeding is out of combat only, so it's off the bar then.
+    -- knows: only once you know that spell (Call Pet, from level 10).
+    { key = "pet", name = L["Pet"], icon = 117, spellIcon = 6991, class = "HUNTER", knows = 883, noCombat = true,
+        lowStock = 5 },
     -- Forever's camp gear, and other things you set up at a camp (see IsCamp).
     -- outdoors: hidden where you can't camp (see ns.SetCampOutdoorsOnly).
     { key = "camp", name = L["Camp gear"], icon = 211527, texture = 135805, flyout = true, noCombat = true,
@@ -219,15 +228,20 @@ local POISONS = {
 
 -- The icon a button shows when it has no item of its own.
 function ns.KindIcon(kind)
-    return kind.texture or select(5, C_Item.GetItemInfoInstant(kind.icon))
+    local spellIcon = kind.spellIcon and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(kind.spellIcon)
+    return kind.texture or spellIcon or select(5, C_Item.GetItemInfoInstant(kind.icon))
 end
 
--- Whether this character gets a button: some are for one class only.
+-- Whether this character gets a button: some are for one class only, or
+-- need a spell you learn (kind.knows).
 function ns.IsAvailable(key)
     local kind = ns.KIND_BY_KEY[key]
     if not kind then return false end -- a deleted custom button
     local class = kind.class
-    return not class or class == select(2, UnitClass("player"))
+    if class and class ~= select(2, UnitClass("player")) then return false end
+    local IsKnown = IsPlayerSpell or (C_SpellBook and C_SpellBook.IsSpellKnown)
+    if kind.knows and IsKnown and not IsKnown(kind.knows) then return false end
+    return true
 end
 
 local CONSUMABLE_SUBCLASS = Enum.ItemConsumableSubclass or {}
@@ -271,6 +285,7 @@ local PROFILE_DEFAULTS = {
     -- scrollGlow: the same for the scroll button; starts as elixirGlow, which it was part of
     otherBuffGlow = true, -- the Other buffs button glows while its buff isn't on you
     familiarGlow = true, -- the Familiar button glows while no familiar is out
+    petGlow = true, -- the pet button glows while your pet is unhappy, dead or not out (hunters)
     cureGlow = true, -- the cure buttons glow while you have a debuff they cure
     campOutdoorsOnly = true, -- the Camp gear button hides in cities and inns, and offers only indoor gear inside
     itemTooltips = true, -- a line in an item's tooltip when its button isn't on the bar (ns.WhyOffBar)
@@ -473,6 +488,8 @@ local RANK_BY_AMOUNT = {
     food = true, drink = true, bandage = true, healthPotion = true, manaPotion = true, healthstone = true,
     -- Cures: "cured of poisons up to level 45".
     antiVenom = true, poultice = true, tourniquet = true,
+    -- Explosives: "Inflicts 300 to 500 Fire damage...".
+    explosive = true,
 }
 local amounts = {} -- [itemID] = the largest number in its "Use:" line (cached once known)
 
@@ -542,6 +559,38 @@ local function CureKind(itemID)
         or (name:find(L["tourniquet"], 1, true) and "tourniquet")
 end
 
+-- Engineering's explosives: trade goods filed as Explosives, or anything
+-- named like one, whose use effect does damage. That leaves out seaforium
+-- charges, which open locks, and fireworks. true or false, or nil if its
+-- tooltip isn't loaded yet. name: in lower case.
+local TRADE_GOODS = Enum.ItemClass and Enum.ItemClass.Tradegoods or 7
+local EXPLOSIVES_SUBCLASS = 2 -- of trade goods, in Classic's item data
+local function IsExplosive(itemID, classID, subClassID, name)
+    if classID ~= TRADE_GOODS or subClassID ~= EXPLOSIVES_SUBCLASS then
+        local padded = " " .. name .. " "
+        local named = false
+        for _, word in ipairs({ L["dynamite"], L["grenade"], L["bomb"], L["sapper charge"], L["explosive"] }) do
+            if padded:find(word, 1, true) then named = true end
+        end
+        if not named then return false end
+    end
+    if name:find(L["seaforium"], 1, true) then return false end
+    local line = UseLine(itemID)
+    if not line then return nil end
+    return line:find(L["damage"], 1, true) ~= nil
+end
+
+-- Explosives that hurt you too, like a Goblin Sapper Charge ("...and 375
+-- to 625 damage to you"): the button uses them after the others, so one
+-- click never blows you up by surprise. Picked by hand, they're used first.
+-- Known by ID (in any language), by name, or by their "Use:" line.
+local HURTS_YOU = { [10646] = true } -- Goblin Sapper Charge
+local function HurtsYou(itemID, name)
+    if HURTS_YOU[itemID] or ns.Lower(name):find(L["sapper"], 1, true) then return true end
+    local line = UseLine(itemID)
+    return line ~= nil and line:find(L["damage to you"], 1, true) ~= nil
+end
+
 local function IsMage()
     return select(2, UnitClass("player")) == "MAGE"
 end
@@ -585,7 +634,7 @@ local function Classify(itemID)
 
     local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemID))
     if classID ~= CONSUMABLE then
-        -- Only cures and camp gear get a button among the other items you can use.
+        -- Only cures, explosives and camp gear get a button among the other items you can use.
         if not classID or NOT_CAMP_CLASSES[classID] then
             itemKinds[itemID] = false
             return nil
@@ -603,6 +652,14 @@ local function Classify(itemID)
         if cure then
             itemKinds[itemID] = cure
             return cure
+        end
+        local explosive = IsExplosive(itemID, classID, subClassID, ns.Lower(C_Item.GetItemInfo(itemID) or ""))
+        if explosive == nil then
+            undecided = true
+            return nil
+        elseif explosive then
+            itemKinds[itemID] = "explosive"
+            return "explosive"
         end
         local camp = IsCamp(itemID)
         if camp == nil then
@@ -646,6 +703,15 @@ local function Classify(itemID)
 
     if not kindBySpell then BuildSpellMap() end
     local key = kindBySpell[spell] or false
+    if key == false then
+        -- Dynamite and the like can be filed as consumables, too.
+        local explosive = IsExplosive(itemID, classID, subClassID, name)
+        if explosive == nil then
+            undecided = true
+            return nil
+        end
+        if explosive then key = "explosive" end
+    end
     if key == false then
         -- Not one of the use effects above: go by the item's type and name.
         -- The names catch healthstones, stones, oils and poisons newer than
@@ -709,6 +775,87 @@ local function IsConjured(itemID)
         conjured[itemID] = found
     end
     return conjured[itemID]
+end
+
+------------------------------------------------------------------------
+-- Hunter pets
+------------------------------------------------------------------------
+
+-- The pet button's spells: Call Pet, Revive Pet and Feed Pet.
+ns.CALL_PET, ns.REVIVE_PET = 883, 982
+ns.FEED_PET = FEED_PET_SPELL_ID or 6991
+
+-- How many levels below your pet a food can be and still make it as happy
+-- as food can. Lower food pleases it less (in Classic, half as much 11 to
+-- 20 levels below, a quarter 21 to 30), and past that it refuses it.
+local FULL_HAPPINESS_LEVELS = 10
+
+-- "alive", "dead" or "none". A dead pet you've walked away from, or logged
+-- out with, isn't there for the game to see as dead, and Call Pet only
+-- answers "Your pet is dead": it's remembered (charDB.petDead) until a
+-- living pet is out again.
+function ns.PetState()
+    if UnitExists("pet") then return UnitIsDead("pet") and "dead" or "alive" end
+    return charDB and charDB.petDead and "dead" or "none"
+end
+
+local lastPetState
+
+-- Called when your pet comes, goes, dies or lives again (Bar.lua's events).
+-- True if that changed what the pet button does.
+function ns.PetChanged()
+    if charDB and UnitExists("pet") then charDB.petDead = UnitIsDead("pet") or nil end
+    local state = ns.PetState()
+    local changed = state ~= lastPetState
+    lastPetState = state
+    return changed
+end
+
+-- Your pet's happiness: 1 unhappy, 2 content, 3 happy; nil with no pet.
+function ns.PetHappiness()
+    if not (C_PetInfo and C_PetInfo.GetPetHappiness) or ns.PetState() ~= "alive" then return nil end
+    return (C_PetInfo.GetPetHappiness())
+end
+
+-- A food your pet refused as too low for it, while it's still at least
+-- that level (charDB.petTooLow). A lower-level pet may eat it.
+local function TooLowForPet(itemID)
+    local level = charDB and charDB.petTooLow[itemID]
+    return level ~= nil and UnitLevel("pet") >= level
+end
+
+-- What a click on the pet button does, as macro text: revive a dead pet,
+-- call one if none is out, otherwise feed it the button's food (entry).
+-- The game decides at the click, so it works in combat too, where pets
+-- can't eat: then only calling and reviving. The food is only used on a
+-- living pet, where it goes to Feed Pet. nil before the pet spells are known.
+function ns.PetMacroText(entry)
+    local call, revive, feed = SpellName(ns.CALL_PET), SpellName(ns.REVIVE_PET), SpellName(ns.FEED_PET)
+    if not (call and revive) then return nil end
+    local noPet = charDB and charDB.petDead and revive or call
+    local cast = "/cast [@pet,dead] " .. revive .. "; [nopet] " .. noPet
+    if not (entry and feed) then return cast end
+    return cast .. "; [nocombat] " .. feed .. "\n/use [pet,@pet,nodead,nocombat] item:" .. entry.itemID
+end
+
+-- The game's refusals, in the error text at the top of the screen (Bar.lua
+-- passes them on): a food too low for your pet is skipped from then on, and
+-- "Your pet is dead" means the next click revives it. ns.lastFed: the food
+-- of the pet button's last click, set by Bar.lua.
+function ns.PetRefused(message)
+    if not charDB or type(message) ~= "string" then return end
+    message = ns.Lower(message)
+    if message:find(L["not high enough for your pet"], 1, true) then
+        local fed = ns.lastFed
+        if fed and GetTime() - fed.time < 5 and UnitExists("pet") then
+            charDB.petTooLow[fed.itemID] = UnitLevel("pet")
+            ns.lastFed = nil
+            ns.QueueScan()
+        end
+    elseif message:find(L["your pet is dead"], 1, true) and not UnitExists("pet") and not charDB.petDead then
+        charDB.petDead = true
+        ns.UpdateBar()
+    end
 end
 
 ------------------------------------------------------------------------
@@ -781,6 +928,19 @@ local function RankFirst(a, b)
     return Better(a, b)
 end
 
+-- Pet food: what your pet will eat first, then food that makes it as happy
+-- as food can (rank 1), the lowest of it first, so your better food stays
+-- yours; then, failing that, the closest to your pet's level.
+local function PetFirst(a, b)
+    if a.usable ~= b.usable then return a.usable end
+    if a.rank ~= b.rank then return a.rank < b.rank end
+    if a.itemLevel ~= b.itemLevel then
+        if a.rank == 1 then return a.itemLevel < b.itemLevel end
+        return a.itemLevel > b.itemLevel
+    end
+    return a.itemID < b.itemID
+end
+
 -- The camp gear row: campfires first, then by name.
 local function CampFirst(a, b)
     local aFire = ns.Lower(a.name):find(L["campfire"], 1, true) ~= nil
@@ -819,11 +979,19 @@ local retries = 0
 function ns.Scan()
     undecided = false
     local found = {} -- [itemID] = kind key
+    -- Hunters with a living pet: [itemID] = whether it eats it, raw meat and
+    -- fish included, by the game's own check (the one Feed Pet lights bag
+    -- slots with).
+    local petFood = {}
+    local feeding = ns.IsAvailable("pet") and ns.PetState() == "alive" and C_PetInfo and C_PetInfo.CanPetEatItem
     for bag = 0, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local key = info and Classify(info.itemID)
             if key then found[info.itemID] = key end
+            if feeding and info and petFood[info.itemID] == nil then
+                petFood[info.itemID] = C_PetInfo.CanPetEatItem(info.itemID) and true or false
+            end
         end
     end
 
@@ -874,6 +1042,8 @@ function ns.Scan()
                 anyWeapon = usable
                 fitsOff = FitsWeapon(weaponType, offEdge, offWeapon)
                 usable = usable and FitsWeapon(weaponType, edge, weapon)
+            elseif key == "explosive" then
+                rank = HurtsYou(itemID, name) and 2 or 1
             end
             local lists = db and db.hidden[itemID] and ns.hiddenItems or ns.items
             table.insert(lists[key], {
@@ -898,12 +1068,38 @@ function ns.Scan()
             })
         end
     end
+    -- The pet button's food. Never buff food: you'd want Well Fed yourself.
+    -- A food your pet refused as too low shows in red (see ns.PetRefused).
+    local petLevel = UnitLevel("pet")
+    for itemID, eats in pairs(petFood) do
+        local name, _, quality, itemLevel, minLevel, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
+        if eats and found[itemID] ~= "buffFood" and name then
+            local lists = db and db.hidden[itemID] and ns.hiddenItems or ns.items
+            table.insert(lists.pet, {
+                itemID = itemID,
+                count = GetItemCount(itemID),
+                name = name,
+                quality = quality,
+                icon = icon,
+                level = minLevel or 0,
+                itemLevel = itemLevel or 0,
+                amount = 0,
+                conjured = IsConjured(itemID),
+                usable = not TooLowForPet(itemID),
+                rank = petLevel - (itemLevel or 0) <= FULL_HAPPINESS_LEVELS and 1 or 2,
+            })
+        end
+    end
+
     for key, list in pairs(ns.items) do
         local kind = ns.KIND_BY_KEY[key]
         if kind.custom then
             table.sort(list, YourOrder(kind))
+        elseif key == "pet" then
+            table.sort(list, PetFirst)
         else
-            table.sort(list, key == "camp" and CampFirst or (key == "scroll" or key == "weapon") and RankFirst or Better)
+            table.sort(list, key == "camp" and CampFirst
+                or (key == "scroll" or key == "weapon" or key == "explosive") and RankFirst or Better)
         end
     end
     for _, list in pairs(ns.hiddenItems) do
@@ -1120,6 +1316,11 @@ end
 
 function ns.SetFamiliarGlow(value)
     db.familiarGlow = value and true or false
+    ns.UpdateBar()
+end
+
+function ns.SetPetGlow(value)
+    db.petGlow = value and true or false
     ns.UpdateBar()
 end
 
@@ -1655,6 +1856,7 @@ local function LoadSettings()
     end
 
     charDB.chosen = charDB.chosen or {}
+    charDB.petTooLow = charDB.petTooLow or {} -- [itemID] = your pet's level when it refused that food as too low
     charDB.macros = charDB.macros or {} -- [button key] = true: keep a macro for it (Macros.lua)
     charDB.macroNames = charDB.macroNames or {} -- [button key] = the name its macro was given
     characterKey = UnitName("player") .. " - " .. GetRealmName()

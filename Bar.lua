@@ -794,6 +794,14 @@ local function WantsGlow(button, empty)
         return main or off
     elseif key == "familiar" then
         return ns.db.familiarGlow and GlowFor(FamiliarTimeLeft(), ns.db.familiarMinutes) or nil
+    elseif key == "pet" then
+        -- Gold while your pet is unhappy, dead, or not out (except in cities
+        -- and inns, where hunters often leave it), silver while it's content.
+        if not ns.db.petGlow then return nil end
+        local state = ns.PetState()
+        if state == "dead" or state == "none" and not IsResting() then return GLOW_MISSING end
+        local happiness = ns.PetHappiness()
+        return happiness == 1 and GLOW_MISSING or happiness == 2 and GLOW_EXPIRING or nil
     elseif button.kind.slot then -- poisons: their own hand
         return ns.db.weaponGlow and WeaponGlow(button.kind.slot) or nil
     elseif button.kind.buff then
@@ -812,7 +820,7 @@ end
 -- "Hide while on": which reminder each button belongs to.
 local REMINDER_OF = {
     buffFood = "wellFed", elixir = "elixir", elixir2 = "elixir", scroll = "scroll", otherBuff = "otherBuff",
-    familiar = "familiar",
+    familiar = "familiar", pet = "pet",
     weapon = "weapon", poison = "weapon", poison2 = "weapon",
     antiVenom = "cure", poultice = "cure", tourniquet = "cure",
 }
@@ -831,6 +839,8 @@ local function BuffIsOn(key, itemID)
         return (HoldsWeapon(16) or HoldsWeapon(17)) and WeaponGlow(16) == nil and WeaponGlow(17) == nil
     elseif key == "familiar" then
         return GlowFor(FamiliarTimeLeft(), ns.db.familiarMinutes) == nil
+    elseif key == "pet" then
+        return ns.PetHappiness() == 3 -- out, alive and happy
     end
     local slot = ns.KIND_BY_KEY[key].slot
     if slot then
@@ -1156,7 +1166,17 @@ local function UpdateLook(button)
     end
     local flyout = button.kind.flyout
     if flyout then count = #ns.ListFor(button.kind.key) end -- kinds of camp gear, not shown
-    local empty = count == 0
+    -- The pet button shows the spell a click casts, so it isn't mistaken for
+    -- your own food: Call Pet or Revive Pet with no living pet out (petSpell,
+    -- food or not), otherwise Feed Pet, with the count of its food.
+    local petSpell, petIcon
+    if button.kind.key == "pet" then
+        local state = ns.PetState()
+        petSpell = state == "dead" and ns.REVIVE_PET or state == "none" and ns.CALL_PET or nil
+        local spell = petSpell or ns.FEED_PET
+        petIcon = C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(spell)
+    end
+    local empty = count == 0 and not petSpell
     button.subIcon:SetShown(subIconID ~= nil and not empty)
     if subIconID then
         button.subIcon:SetTexture(select(5, C_Item.GetItemInfoInstant(subIconID)))
@@ -1168,9 +1188,9 @@ local function UpdateLook(button)
 
     -- Grey while empty or cooling down; red when you can't use it, like
     -- the action bars.
-    button.icon:SetTexture(itemID and select(5, C_Item.GetItemInfoInstant(itemID)) or KindIcon(button.kind))
+    button.icon:SetTexture(petIcon or itemID and select(5, C_Item.GetItemInfoInstant(itemID)) or KindIcon(button.kind))
     button.icon:SetDesaturated(empty or coolingDown)
-    if not empty and not button.usable then
+    if not empty and not button.usable and not petSpell then
         button.icon:SetVertexColor(1, 0.35, 0.35)
     else
         button.icon:SetVertexColor(1, 1, 1)
@@ -1178,7 +1198,7 @@ local function UpdateLook(button)
     button.empty = empty
 
     -- During a cooldown its countdown is the only text, so it stays readable.
-    button.count:SetText((empty or flyout) and "" or (count > 999 and "*" or count))
+    button.count:SetText((empty or flyout or count == 0) and "" or (count > 999 and "*" or count))
     local lowStock = ns.LowStock(button.kind.key)
     if ns.db.lowStockWarning and not empty and count <= lowStock then
         button.count:SetTextColor(unpack(LOW_STOCK_COLOR)) -- down to your last few
@@ -1217,6 +1237,34 @@ local function ShowButtonTooltip(self)
         end
         GameTooltip:AddLine(L["Eats and drinks in one click, with the items of your Food and Drink buttons."],
             0.6, 0.6, 0.6, true)
+        GameTooltip:Show()
+        return
+    elseif self.kind.key == "pet" then
+        -- What a click does now, how your pet feels and what it eats.
+        GameTooltip:SetText(self.kind.name, 1, 1, 1)
+        local state = ns.PetState()
+        if state == "none" then
+            GameTooltip:AddLine(L["Click to call your pet."], 1, 0.82, 0, true)
+        elseif state == "dead" then
+            GameTooltip:AddLine(L["Click to revive your pet."], 1, 0.82, 0, true)
+        else
+            local happiness = ns.PetHappiness()
+            local mood = happiness and _G["PET_HAPPINESS" .. happiness]
+            if mood then GameTooltip:AddLine(mood, 1, 1, 1) end
+            local diet = C_PetInfo and C_PetInfo.GetPetFoodTypes and C_PetInfo.GetPetFoodTypes()
+            if diet and #diet > 0 and PET_DIET_TEMPLATE then
+                GameTooltip:AddLine(PET_DIET_TEMPLATE:format(table.concat(diet, PET_FOOD_DELIMIT or ", ")),
+                    C.muted[1], C.muted[2], C.muted[3], true)
+            end
+            local name = self.itemID and C_Item.GetItemInfo(self.itemID)
+            if name then
+                GameTooltip:AddDoubleLine(name, GetItemCount(self.itemID), 1, 0.82, 0, 1, 1, 1)
+                GameTooltip:AddLine(L["Click to feed it to your pet. Not in combat."], 0.6, 0.6, 0.6, true)
+            else
+                GameTooltip:AddLine(L["No food your pet eats in your bags."], C.muted[1], C.muted[2], C.muted[3], true)
+            end
+        end
+        GameTooltip:AddLine(L["Right-click to choose another food, or hide one."], 0.6, 0.6, 0.6, true)
         GameTooltip:Show()
         return
     elseif self.itemID and GetItemCount(self.itemID) > 0 then
@@ -1347,6 +1395,9 @@ local function CreateItemButton(kind)
     button:SetScript("PostClick", function(self, mouseButton)
         if mouseButton == "RightButton" then
             ns.TogglePicker(self)
+        elseif self.kind.key == "pet" then
+            -- The food just fed, in case your pet refuses it (ns.PetRefused).
+            ns.lastFed = self.itemID and ns.PetState() == "alive" and { itemID = self.itemID, time = GetTime() } or nil
         elseif self.kind.flyout then
             ns.ToggleFlyout(self)
         elseif self.locked and not IsShiftKeyDown() and UIErrorsFrame then
@@ -1446,6 +1497,10 @@ local function SecureUpdate()
             end
             button:SetAttribute("type1", "macro")
             button:SetAttribute("macrotext1", #lines > 0 and table.concat(lines, "\n") or nil)
+        elseif kind.key == "pet" then
+            -- Hunters: revive, call or feed, whichever your pet needs.
+            button:SetAttribute("type1", "macro")
+            button:SetAttribute("macrotext1", ns.PetMacroText(entry))
         elseif kind.self and db.useOnTarget then
             -- Bandages and scrolls on a friendly, living target, otherwise
             -- on you. The game decides at the click, so it works in combat.
@@ -1478,7 +1533,9 @@ local function SecureUpdate()
         -- apart as "resting". In dungeons and raids only with something
         -- that works inside, like a sleeping bag (see ns.ListFor).
         local camp = kind.outdoors and db.campOutdoorsOnly and (IsResting() or IsInInstance() and entry == nil)
-        local show = ns.IsAvailable(key) and (outOfCombat or inCombatToo) and (entry ~= nil or not db.hideEmpty)
+        -- The pet button calls or revives your pet, food or not.
+        local hasUse = entry ~= nil or key == "pet" and ns.PetState() ~= "alive"
+        local show = ns.IsAvailable(key) and (outOfCombat or inCombatToo) and (hasUse or not db.hideEmpty)
             and not (whileOn or camp) or false
         -- For the item tooltips (ns.WhyOffBar): when it's on the bar, or why not.
         button.onBarOut, button.onBarIn = show and outOfCombat or false, show and inCombatToo or false
@@ -2234,8 +2291,9 @@ function ns.RefreshPicker()
         Add(nil, nil, "|cff8a8b93" .. L["None in your bags."] .. "|r", "", false, false)
     else
         if not listOnly then
-            Add(nil, list[1].icon, kind.custom and L["First in your list"] or L["Best available"], "", true,
-                not usingChoice)
+            local automatic = kind.custom and L["First in your list"]
+                or kind.key == "pet" and L["Cheapest that keeps it happy"] or L["Best available"]
+            Add(nil, list[1].icon, automatic, "", true, not usingChoice)
         end
         for _, entry in ipairs(list) do
             local name = entry.name
@@ -2268,8 +2326,9 @@ function ns.RefreshPicker()
 
     -- Eat & drink picks nothing itself: its items come from Food and Drink.
     -- Camp gear has neither a pick nor a count. Custom buttons go by your
-    -- list, not by level.
-    local noPrefer = kind.combo or listOnly or kind.custom
+    -- list, not by level. The pet button already takes the lowest food that
+    -- keeps your pet happy; lower still would please it less.
+    local noPrefer = kind.combo or listOnly or kind.custom or kind.key == "pet"
     picker.footer:SetShown(not listOnly)
     picker.prefer:SetShown(not noPrefer)
     picker.prefer.toggle:Update(true)
@@ -2334,6 +2393,13 @@ events:RegisterEvent("UPDATE_BINDINGS")
 events:RegisterEvent("PLAYER_ENTERING_WORLD")
 events:RegisterEvent("PLAYER_UPDATE_RESTING") -- into or out of a city or inn, for the Camp gear button
 events:RegisterUnitEvent("UNIT_PET", "player")
+-- The pet button: your pet's mood, death and level, and the game's
+-- refusals of a food or of Call Pet (see ns.PetRefused).
+events:RegisterUnitEvent("UNIT_HAPPINESS", "pet")
+events:RegisterUnitEvent("UNIT_HEALTH", "pet")
+events:RegisterUnitEvent("UNIT_LEVEL", "pet")
+events:RegisterEvent("UI_ERROR_MESSAGE")
+events:RegisterEvent("SPELLS_CHANGED") -- a hunter learning Call Pet gets the pet button
 events:RegisterUnitEvent("UNIT_AURA", "player", "target") -- the target's for Recently Bandaged
 events:RegisterEvent("PLAYER_TARGET_CHANGED") -- the bandage button shows the target's Recently Bandaged
 events:RegisterUnitEvent("UNIT_INVENTORY_CHANGED", "player") -- weapons swapped, stones and oils on or off
@@ -2379,7 +2445,34 @@ C_Timer.NewTicker(10, function()
     CheckHideWhileOn()
 end)
 
-events:SetScript("OnEvent", function(_, event, unit)
+-- Whether this character has the pet button: hunters only.
+local function HasPetButton()
+    return buttons.pet ~= nil and ns.IsAvailable("pet")
+end
+
+events:SetScript("OnEvent", function(_, event, unit, ...)
+    if event == "UI_ERROR_MESSAGE" then
+        if HasPetButton() then ns.PetRefused((...)) end -- unit is the error's type here, then its text
+        return
+    elseif event == "SPELLS_CHANGED" then
+        if buttons.pet and select(2, UnitClass("player")) == "HUNTER"
+            and (ns.IsAvailable("pet") ~= (buttons.pet.knowsSpell or false)) then
+            buttons.pet.knowsSpell = ns.IsAvailable("pet")
+            ns.QueueScan()
+        end
+        return
+    elseif event == "UNIT_HAPPINESS" then
+        if HasPetButton() then
+            UpdateLook(buttons.pet)
+            CheckHideWhileOn()
+        end
+        return
+    elseif event == "UNIT_HEALTH" or event == "UNIT_LEVEL" then
+        -- A pet that died or came back needs another click; a pet that
+        -- levelled up may want other food (see ns.Scan).
+        if HasPetButton() and (event == "UNIT_LEVEL" or ns.PetChanged()) then ns.QueueScan() end
+        return
+    end
     if event == "PLAYER_TARGET_CHANGED" or event == "UNIT_AURA" and unit == "target" then
         -- Only the bandage button cares about your target's auras.
         if bar and buttons.bandage then UpdateLook(buttons.bandage) end
@@ -2407,8 +2500,14 @@ events:SetScript("OnEvent", function(_, event, unit)
     elseif event == "PLAYER_UPDATE_RESTING" then
         if bar then ns.UpdateBar() end
     elseif event == "UNIT_PET" then
-        -- The pet frame is placed now, so its exact spot is known.
-        if bar and not ns.db.position then ns.UpdateBar() end
+        if HasPetButton() then
+            -- Another pet, or none: what it eats, and what a click does.
+            ns.PetChanged()
+            ns.QueueScan()
+        elseif bar and not ns.db.position then
+            -- The pet frame is placed now, so its exact spot is known.
+            ns.UpdateBar()
+        end
     elseif event == "PLAYER_REGEN_DISABLED" then
         inCombat = true
         ns.UpdateFade(true) -- show the bar at once when a fight starts
