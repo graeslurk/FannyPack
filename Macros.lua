@@ -26,6 +26,12 @@ local function MacroBody(key)
         return table.concat(lines, "\n")
     end
     local entry = ns.ItemFor(key)
+    if key == "pet" then
+        -- Revive, call or feed, like the button: never "/use" the food alone,
+        -- or you'd eat it yourself.
+        local text = ns.PetMacroText(entry)
+        return text and (lines[1] .. "\n" .. text) or lines[1]
+    end
     if not entry then return lines[1] end
     local item = "item:" .. entry.itemID
     if kind.slot then
