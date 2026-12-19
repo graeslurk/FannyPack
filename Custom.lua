@@ -265,22 +265,107 @@ function ns.MoveCustomItemTo(key, itemID, before)
     return true
 end
 
+-- The game only knows an item by name once it has loaded it, like those in
+-- your bags. Any other is looked up in ItemList.lua, which has the English
+-- names. In other languages those items' names are loaded from the game, from
+-- when you click an "add an item" field. It drops some when asked for
+-- thousands at once, so: a few at a time, and again for what didn't come.
+local NAMES_AT_A_TIME, NAMES_WAIT = 50, 0.1
+local LOAD_PASSES = 5
+local ENGLISH = GetLocale():sub(1, 2) == "en"
+local idByName -- [name in lower case] = item ID, once first needed
+local unnamed = {} -- the IDs whose name in your language is still to come
+local loadingNames = false
+local lookups = {} -- waiting for the names: { wanted, text, onFound }
+
+local function ReadItemList()
+    idByName = {}
+    for itemID, name in ns.ITEM_LIST:gmatch("(%d+)=([^\n]+)") do
+        itemID = tonumber(itemID)
+        idByName[ns.Lower(name)] = itemID
+        if not ENGLISH then unnamed[#unnamed + 1] = itemID end
+    end
+end
+
+-- The game's own answer, for an item it has seen that isn't in the list.
+local function SeenItem(text)
+    local _, link = C_Item.GetItemInfo(text)
+    return link and tonumber(link:match("item:(%d+)"))
+end
+
+-- Answers the lookups whose name is in; all of them when there's no more to come.
+local function AnswerLookups(finished)
+    local waiting = lookups
+    lookups = {}
+    for _, lookup in ipairs(waiting) do
+        local itemID = idByName[lookup.wanted] or finished and SeenItem(lookup.text)
+        if itemID or finished then
+            lookup.onFound(itemID or nil)
+        else
+            lookups[#lookups + 1] = lookup
+        end
+    end
+end
+
+-- Goes through the unnamed IDs from position on, a few at a time, taking the
+-- names that are in and asking for the rest. left: those, for the next pass.
+local function NameItems(position, left, pass)
+    local last = math.min(position + NAMES_AT_A_TIME - 1, #unnamed)
+    for i = position, last do
+        local itemID = unnamed[i]
+        local name = C_Item.GetItemNameByID(itemID)
+        if name and name ~= "" then
+            name = ns.Lower(name)
+            idByName[name] = idByName[name] or itemID
+        else
+            C_Item.RequestLoadItemDataByID(itemID)
+            left[#left + 1] = itemID
+        end
+    end
+    local passed = last >= #unnamed
+    if passed then unnamed = left end
+    local finished = passed and (#left == 0 or pass >= LOAD_PASSES)
+    if finished then loadingNames = false end
+    AnswerLookups(finished)
+    if finished then return end
+    C_Timer.After(passed and NAMES_WAIT * 5 or NAMES_WAIT, function()
+        if passed then
+            NameItems(1, {}, pass + 1)
+        else
+            NameItems(last + 1, left, pass)
+        end
+    end)
+end
+
+local loadedBefore = false
+function ns.LoadItemNames()
+    if not idByName then ReadItemList() end
+    if loadingNames or #unnamed == 0 then return end
+    loadingNames = true
+    -- Once been through them all, what's left gets one more chance.
+    NameItems(1, {}, loadedBefore and LOAD_PASSES - 1 or 1)
+    loadedBefore = true
+end
+
 -- The item typed into the options: an item link (Shift-click one), an item
--- ID, or the name of an item in your bags or one the game has seen this
--- session. nil if none matches.
-function ns.FindItem(text)
+-- ID, or a name: of an item in your bags, in ItemList.lua or seen by the
+-- game this session. Calls onFound(itemID), with nil if none matches: right
+-- away, or in a moment if the names are still to be loaded.
+function ns.FindItem(text, onFound)
     text = strtrim(text or "")
-    if text == "" then return nil end
     local id = text:match("item:(%d+)") or text:match("^#?(%d+)$")
-    if id then return tonumber(id) end
+    if id or text == "" then return onFound(tonumber(id)) end
     local wanted = ns.Lower(text)
     for bag = 0, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local name = info and C_Item.GetItemInfo(info.itemID)
-            if name and ns.Lower(name) == wanted then return info.itemID end
+            if name and ns.Lower(name) == wanted then return onFound(info.itemID) end
         end
     end
-    local _, link = C_Item.GetItemInfo(text)
-    return link and tonumber(link:match("item:(%d+)"))
+    if not idByName then ReadItemList() end
+    if idByName[wanted] then return onFound(idByName[wanted]) end
+    lookups[#lookups + 1] = { wanted = wanted, text = text, onFound = onFound }
+    ns.LoadItemNames()
+    if not loadingNames then AnswerLookups(true) end -- they're all in
 end
