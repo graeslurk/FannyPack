@@ -303,6 +303,10 @@ local PROFILE_DEFAULTS = {
     hideWhileOn = {}, -- [reminder: wellFed, elixir, scroll, otherBuff, familiar, weapon] = true: its buttons hide
     -- while the buff is on; [cure] = true: the cure buttons hide while you have nothing to cure
     lowStockWarning = true, -- false: no count turns red, whatever the limits
+    restock = {}, -- [button key] = buy back up to this many at a vendor; unset: don't (Restock.lua)
+    restockOff = {}, -- [buttons, reagents or ammo] = true: that card on the Restock page is off, its amounts kept
+    restockKeep = 0, -- restocking never leaves you with less money than this, in copper
+    petSharesFood = false, -- the pet button uses your own food when your pet eats it (see ns.SharedPetFood)
     hidden = {}, -- [itemID] = true: no button uses it (see ns.SetHidden)
     buttons = {}, -- [button key] = shown out of combat; filled in for the character's class
 }
@@ -974,134 +978,155 @@ local function WeaponItemType(name)
     return "oil"
 end
 
+-- What ranking the items goes by: your level, the order of your scrolls and
+-- weapon items, and the weapons you hold.
+local function RankContext()
+    local context = { playerLevel = UnitLevel("player"), petLevel = UnitLevel("pet"), statRank = {} }
+    for i, stat in ipairs(ns.ScrollOrder()) do context.statRank[stat] = i end
+    -- Stones go by the weapon the button puts them on: the main hand's, or
+    -- the off-hand's with no weapon in the main hand.
+    context.weaponRank = WEAPON_PREFERENCE_ORDER[ns.WeaponPreference()]
+    context.edge, context.weapon = HeldEdge(16)
+    context.offEdge, context.offWeapon = HeldEdge(17)
+    if not context.edge then context.edge, context.weapon = context.offEdge, context.offWeapon end
+    return context
+end
+
+-- An item as listed in ns.items, or nil if the game hasn't loaded it.
+local function MakeEntry(itemID, key, context)
+    local name, _, quality, itemLevel, minLevel, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
+    if not name then return nil end
+    local usable = (minLevel or 0) <= context.playerLevel
+    if usable and IsUsableItem then
+        if InCombatLockdown() then
+            usable = usableOutOfCombat[itemID] ~= false
+        else
+            usable = IsUsableItem(itemID) and true or false
+            -- The game calls some items unusable with nothing in their
+            -- tooltip to say why, like the old Anti-Venom (Potent
+            -- Anti-Venom works): only a red requirement counts.
+            if not usable and C_TooltipInfo and not RedLines(itemID) then usable = true end
+            usableOutOfCombat[itemID] = usable
+        end
+    end
+    local amount = 0
+    if RANK_BY_AMOUNT[key] then
+        amount = Amount(itemID)
+        if not amount then
+            undecided = true -- ranked by level until its tooltip arrives
+            amount = 0
+        end
+    end
+    local rank, weaponType, fitsOff, anyWeapon
+    if key == "scroll" then
+        rank = context.statRank[ScrollStat(itemID)] or #ns.SCROLL_STATS + 1 -- unknown ones last
+    elseif key == "weapon" then
+        weaponType = WEAPON_ITEMS[itemID] or MAGE_SCROLLS[itemID] or WeaponItemType(name)
+        local family = (weaponType == "sharp" or weaponType == "blunt") and "stone"
+            or (IMBUE_WEAPONS[weaponType] or weaponType == "imbue") and "imbue" or weaponType
+        rank = context.weaponRank[family] or 6
+        anyWeapon = usable
+        fitsOff = FitsWeapon(weaponType, context.offEdge, context.offWeapon)
+        usable = usable and FitsWeapon(weaponType, context.edge, context.weapon)
+    elseif key == "explosive" then
+        rank = HurtsYou(itemID, name) and 2 or 1
+    end
+    return {
+        itemID = itemID,
+        count = GetItemCount(itemID),
+        name = name,
+        quality = quality,
+        icon = icon,
+        level = minLevel or 0,
+        itemLevel = itemLevel or 0,
+        amount = amount,
+        conjured = IsConjured(itemID),
+        usable = usable,
+        -- Scrolls and weapon items: their place in your order.
+        rank = rank,
+        stat = key == "scroll" and ScrollStat(itemID) or nil, -- a scroll's stat
+        -- Weapon items: sharp, blunt, stone, wizard, mana or oil; whether
+        -- it goes on the off-hand weapon; and usable on some weapon.
+        weaponType = weaponType,
+        fitsOff = fitsOff,
+        anyWeapon = anyWeapon,
+    }
+end
+
+-- The same for the pet button's food. A food your pet refused as too low
+-- shows in red (see ns.PetRefused).
+local function MakePetEntry(itemID, context)
+    local name, _, quality, itemLevel, minLevel, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
+    if not name then return nil end
+    return {
+        itemID = itemID,
+        count = GetItemCount(itemID),
+        name = name,
+        quality = quality,
+        icon = icon,
+        level = minLevel or 0,
+        itemLevel = itemLevel or 0,
+        amount = 0,
+        conjured = IsConjured(itemID),
+        usable = not TooLowForPet(itemID),
+        rank = context.petLevel - (itemLevel or 0) <= FULL_HAPPINESS_LEVELS and 1 or 2,
+    }
+end
+
+-- Hunters with a living pet: whether it eats the item, raw meat and fish
+-- included, by the game's own check (the one Feed Pet lights bag slots
+-- with). nil when there's no pet to feed.
+local function FoodCheck()
+    return ns.IsAvailable("pet") and ns.PetState() == "alive" and C_PetInfo and C_PetInfo.CanPetEatItem or nil
+end
+
+-- The order of a button's items, best first.
+local function SortItems(key, list)
+    local kind = ns.KIND_BY_KEY[key]
+    if kind.custom then
+        table.sort(list, YourOrder(kind))
+    elseif key == "pet" then
+        table.sort(list, PetFirst)
+    else
+        table.sort(list, key == "camp" and CampFirst
+            or (key == "scroll" or key == "weapon" or key == "explosive") and RankFirst or Better)
+    end
+end
+
 local retries = 0
 
 function ns.Scan()
     undecided = false
     local found = {} -- [itemID] = kind key
-    -- Hunters with a living pet: [itemID] = whether it eats it, raw meat and
-    -- fish included, by the game's own check (the one Feed Pet lights bag
-    -- slots with).
-    local petFood = {}
-    local feeding = ns.IsAvailable("pet") and ns.PetState() == "alive" and C_PetInfo and C_PetInfo.CanPetEatItem
+    local petFood = {} -- [itemID] = whether your pet eats it
+    local eats = FoodCheck()
     for bag = 0, LAST_BAG do
         for slot = 1, C_Container.GetContainerNumSlots(bag) do
             local info = C_Container.GetContainerItemInfo(bag, slot)
             local key = info and Classify(info.itemID)
             if key then found[info.itemID] = key end
-            if feeding and info and petFood[info.itemID] == nil then
-                petFood[info.itemID] = C_PetInfo.CanPetEatItem(info.itemID) and true or false
+            if eats and info and petFood[info.itemID] == nil then
+                petFood[info.itemID] = eats(info.itemID) and true or false
             end
         end
     end
 
     for _, list in pairs(ns.items) do wipe(list) end
     for _, list in pairs(ns.hiddenItems) do wipe(list) end
-    local playerLevel = UnitLevel("player")
-    local statRank = {}
-    for i, stat in ipairs(ns.ScrollOrder()) do statRank[stat] = i end
-    -- Stones go by the weapon the button puts them on: the main hand's, or
-    -- the off-hand's with no weapon in the main hand.
-    local weaponRank = WEAPON_PREFERENCE_ORDER[ns.WeaponPreference()]
-    local mainEdge, mainWeapon = HeldEdge(16)
-    local offEdge, offWeapon = HeldEdge(17)
-    local edge, weapon = mainEdge, mainWeapon
-    if not edge then edge, weapon = offEdge, offWeapon end
+    local context = RankContext()
     for itemID, key in pairs(found) do
-        local name, _, quality, itemLevel, minLevel, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
-        if name then
-            local usable = (minLevel or 0) <= playerLevel
-            if usable and IsUsableItem then
-                if InCombatLockdown() then
-                    usable = usableOutOfCombat[itemID] ~= false
-                else
-                    usable = IsUsableItem(itemID) and true or false
-                    -- The game calls some items unusable with nothing in their
-                    -- tooltip to say why, like the old Anti-Venom (Potent
-                    -- Anti-Venom works): only a red requirement counts.
-                    if not usable and C_TooltipInfo and not RedLines(itemID) then usable = true end
-                    usableOutOfCombat[itemID] = usable
-                end
-            end
-            local amount = 0
-            if RANK_BY_AMOUNT[key] then
-                amount = Amount(itemID)
-                if not amount then
-                    undecided = true -- ranked by level until its tooltip arrives
-                    amount = 0
-                end
-            end
-            local rank, weaponType, fitsOff, anyWeapon
-            if key == "scroll" then
-                rank = statRank[ScrollStat(itemID)] or #ns.SCROLL_STATS + 1 -- unknown ones last
-            elseif key == "weapon" then
-                weaponType = WEAPON_ITEMS[itemID] or MAGE_SCROLLS[itemID] or WeaponItemType(name)
-                local family = (weaponType == "sharp" or weaponType == "blunt") and "stone"
-                    or (IMBUE_WEAPONS[weaponType] or weaponType == "imbue") and "imbue" or weaponType
-                rank = weaponRank[family] or 6
-                anyWeapon = usable
-                fitsOff = FitsWeapon(weaponType, offEdge, offWeapon)
-                usable = usable and FitsWeapon(weaponType, edge, weapon)
-            elseif key == "explosive" then
-                rank = HurtsYou(itemID, name) and 2 or 1
-            end
-            local lists = db and db.hidden[itemID] and ns.hiddenItems or ns.items
-            table.insert(lists[key], {
-                itemID = itemID,
-                count = GetItemCount(itemID),
-                name = name,
-                quality = quality,
-                icon = icon,
-                level = minLevel or 0,
-                itemLevel = itemLevel or 0,
-                amount = amount,
-                conjured = IsConjured(itemID),
-                usable = usable,
-                -- Scrolls and weapon items: their place in your order.
-                rank = rank,
-                stat = key == "scroll" and ScrollStat(itemID) or nil, -- a scroll's stat
-                -- Weapon items: sharp, blunt, stone, wizard, mana or oil; whether
-                -- it goes on the off-hand weapon; and usable on some weapon.
-                weaponType = weaponType,
-                fitsOff = fitsOff,
-                anyWeapon = anyWeapon,
-            })
-        end
+        local lists = db and db.hidden[itemID] and ns.hiddenItems or ns.items
+        lists[key][#lists[key] + 1] = MakeEntry(itemID, key, context)
     end
-    -- The pet button's food. Never buff food: you'd want Well Fed yourself.
-    -- A food your pet refused as too low shows in red (see ns.PetRefused).
-    local petLevel = UnitLevel("pet")
-    for itemID, eats in pairs(petFood) do
-        local name, _, quality, itemLevel, minLevel, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
-        if eats and found[itemID] ~= "buffFood" and name then
+    -- Never buff food for the pet: you'd want Well Fed yourself.
+    for itemID, eaten in pairs(petFood) do
+        if eaten and found[itemID] ~= "buffFood" then
             local lists = db and db.hidden[itemID] and ns.hiddenItems or ns.items
-            table.insert(lists.pet, {
-                itemID = itemID,
-                count = GetItemCount(itemID),
-                name = name,
-                quality = quality,
-                icon = icon,
-                level = minLevel or 0,
-                itemLevel = itemLevel or 0,
-                amount = 0,
-                conjured = IsConjured(itemID),
-                usable = not TooLowForPet(itemID),
-                rank = petLevel - (itemLevel or 0) <= FULL_HAPPINESS_LEVELS and 1 or 2,
-            })
+            lists.pet[#lists.pet + 1] = MakePetEntry(itemID, context)
         end
     end
 
-    for key, list in pairs(ns.items) do
-        local kind = ns.KIND_BY_KEY[key]
-        if kind.custom then
-            table.sort(list, YourOrder(kind))
-        elseif key == "pet" then
-            table.sort(list, PetFirst)
-        else
-            table.sort(list, key == "camp" and CampFirst
-                or (key == "scroll" or key == "weapon" or key == "explosive") and RankFirst or Better)
-        end
-    end
+    for key, list in pairs(ns.items) do SortItems(key, list) end
     for _, list in pairs(ns.hiddenItems) do
         table.sort(list, function(a, b) return a.name < b.name end)
     end
@@ -1117,6 +1142,54 @@ function ns.Scan()
     elseif not undecided then
         retries = 0
     end
+end
+
+-- The same for items you may not carry, like a vendor's (Restock.lua):
+-- [kind key] = list of them, best first. Also returns true while the game
+-- is still loading some of them. Hidden items are left out.
+function ns.RankItems(itemIDs)
+    local scanUndecided = undecided
+    undecided = false
+    local lists, context, eats = {}, RankContext(), FoodCheck()
+    local function Add(key, entry)
+        if not entry then
+            undecided = true
+            return
+        end
+        lists[key] = lists[key] or {}
+        table.insert(lists[key], entry)
+    end
+    for _, itemID in ipairs(itemIDs) do
+        if not db.hidden[itemID] then
+            local key = Classify(itemID)
+            if key then Add(key, MakeEntry(itemID, key, context)) end
+            if eats and key ~= "buffFood" and eats(itemID) then Add("pet", MakePetEntry(itemID, context)) end
+        end
+    end
+    for key, list in pairs(lists) do SortItems(key, list) end
+    local loading = undecided
+    undecided = scanUndecided
+    return lists, loading
+end
+
+-- Whether an item does a button's job at least as well as another one, so
+-- that carrying it counts as being stocked up. Unlike the sort orders it
+-- has no tie-breaks: bread and cheese that heal the same are as good.
+function ns.IsAsGood(key, entry, other)
+    if entry.itemID == other.itemID then return true end
+    if not entry.usable then return false end
+    local kind = ns.KIND_BY_KEY[key]
+    if kind.custom then
+        for _, itemID in ipairs(kind.items) do
+            if itemID == entry.itemID then return true end
+            if itemID == other.itemID then return false end
+        end
+        return false
+    end
+    if entry.rank ~= other.rank then return entry.rank < other.rank end
+    if key == "pet" then return entry.rank == 1 or entry.itemLevel >= other.itemLevel end
+    if entry.amount ~= other.amount then return entry.amount > other.amount end
+    return entry.amount > 0 or entry.level >= other.level
 end
 
 -- The item a button should use: the one you picked if you still carry it,
@@ -1156,6 +1229,23 @@ local function AutoPick(key, list, skip, wanted)
     end
 end
 
+-- With "Pet shares your food" on: the pet's entry for the food you eat
+-- yourself, so you needn't carry food just for your pet. The Food button's
+-- item if your pet eats it, or else your best food that it does; nil if
+-- none would keep it happy.
+function ns.SharedPetFood()
+    if not (db and db.petSharesFood) then return nil end
+    local eaten = {}
+    for _, entry in ipairs(ns.items.pet) do
+        if entry.usable and entry.rank == 1 then eaten[entry.itemID] = entry end
+    end
+    local food = ns.ItemFor("food")
+    if food and eaten[food.itemID] then return eaten[food.itemID] end
+    for _, entry in ipairs(ns.items.food) do
+        if entry.usable and eaten[entry.itemID] then return eaten[entry.itemID] end
+    end
+end
+
 -- The item a button uses, among the wanted ones (all if wanted is nil).
 local function Pick(key, wanted)
     local kind = ns.KIND_BY_KEY[key]
@@ -1172,6 +1262,8 @@ local function Pick(key, wanted)
     end
 
     if picked then return picked end
+    local shared = key == "pet" and ns.SharedPetFood()
+    if shared then return shared end
     -- What you picked by hand for the second button beats this button's
     -- automatic pick, unless there's nothing else.
     local reserved = SECOND[key] and HandPicked(SECOND[key], list, wanted)
@@ -1225,6 +1317,8 @@ local function QueueScan(delay)
         ns.Scan()
         ns.UpdateBar()
         if ns.RefreshMinimapButton then ns.RefreshMinimapButton() end
+        ns.RefreshRestock()
+        ns.RefreshAuction()
     end)
 end
 ns.QueueScan = QueueScan
@@ -1369,6 +1463,13 @@ end
 function ns.SetPreferLow(key, value)
     db.preferLow[key] = value and true or nil
     ns.UpdateBar()
+end
+
+function ns.SetPetSharesFood(value)
+    db.petSharesFood = value and true or false
+    ns.UpdateBar()
+    ns.RefreshRestock()
+    if ns.RefreshWindow then ns.RefreshWindow() end -- it's also in the button's right-click list
 end
 
 function ns.SetWeaponGlow(value)

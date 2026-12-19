@@ -22,6 +22,9 @@ just to heal up. Made for **WoW Forever**.
 - **Picks the right item for you**: each button uses the best one you carry
   that you can use, scrolls in your class's order and stones that fit your
   weapon, and you can always choose another
+- **Restocks for you**: at a vendor, one click buys your food, drink, class
+  reagents and ammo back up to the amounts you set, and the auction house
+  shows what else you're short on
 - **Your own buttons** for any items, like raid potions or a trinket, and
   **Masque** skins to match your action bars
 
@@ -94,7 +97,8 @@ just to heal up. Made for **WoW Forever**.
   out and skipped from then on. It glows gold while your pet is unhappy,
   dead or not out (not in cities and inns), and silver while it's only
   content. Pets can't eat in a fight, so it's off the bar in combat by
-  default
+  default. Turn on **Pet shares your food** to have it use the food you eat
+  yourself when your pet likes it, so you only carry one kind
 - **Camp gear**: click it and a row opens with all your camp gear (your
   sleeping bag, tents, chairs and other camp objects), each with its
   cooldown; click one to use it. Right-click it to hide camp gear you don't
@@ -161,6 +165,31 @@ where you can show them again.
 Buttons for things you don't carry are hidden (or faded, if you prefer).
 Warriors and rogues don't get the drink and mana potion buttons by default.
 
+## Restocking
+
+Set how much to carry on the options' Restock page. Nothing is restocked
+until you set an amount, and each part has its own switch.
+
+- **At vendors**: when a vendor sells something you're short on, a panel
+  beside the vendor window lists what to buy and what it costs. Change the
+  amounts or click a line to skip it; nothing is bought until you click. It
+  never goes over the amount you set, and buys the best food and drink you
+  can use, or the one you picked. Your custom buttons can be restocked too
+- **Class reagents**: what your spells use up, like Ankhs, teleport and
+  portal runes, candles, Rebirth seeds and poison ingredients, once you know
+  the spell
+- **Ammo** (hunters only): arrows or bullets, whichever your ranged weapon
+  takes
+- **Money to keep**: restocking never takes you below this amount
+- **Your restock list**: anything else this character should carry, like
+  potions. Drag items to it, Shift-click them in your bags or type a name.
+  Vendors that sell them offer them, and at the **auction house** a panel
+  lists what you're short on. Click one to search for it; opening it fills in
+  how many you need. What you've bought gets a checkmark and counts as in
+  the mail until you collect it
+- With **Auctionator** installed, search for everything on the list at once
+  or save it as a shopping list
+
 ## In combat
 
 - Every button works in combat, and so do their **hotkeys**: click **Bind
@@ -222,7 +251,7 @@ Type `/fannypack` (or click the minimap button) to open the options.
   (handy in a macro)
 
 The options are split into pages (Buttons, Custom, Items, Bar, Look,
-Reminders and Profiles), and the window can be resized to fit small screens. After an
+Reminders, Restock and Profiles), and the window can be resized to fit small screens. After an
 update with new features, a line in chat and a card at the top of the
 options say what's new (the chat line can be turned off). On your first
 login, a short tour beside the bar shows you around; `/fannypack tour` plays
