@@ -9,10 +9,12 @@
                                        each shape; the button covers the
                                        middle 64x64
     icon-look.tga, icon-clock.tga,
+    icon-check.tga                     32x32 checkmark, for bought items at the auction house
     pointer.tga                        32x32 triangle pointing down, for
                                        the tour's speech bubble
-    icon-items.tga, icon-plus.tga      32x32 sidebar icons for the Look,
-                                       Reminders, Items and Custom pages, in the style of
+    icon-items.tga, icon-plus.tga,
+    icon-bag.tga                       32x32 sidebar icons for the Look, Reminders,
+                                       Items, Custom and Restock pages, in the style of
                                        Pocket Goblin's (icon-list, icon-sort
                                        and icon-profile come from there)
 
@@ -117,6 +119,20 @@ def plus(x, y):
     return min(frame, across, down)
 
 
+def bag(x, y):
+    """A shopping bag: a rounded outline with its handle hanging inside."""
+    body = abs(rect(x, y, 0, 2.5, 11, 10, 3)) - 1.25
+    # An arch that rises over the top edge, its ends inside the bag.
+    arch = max(ring(x, y, 0, -7.5, 5, 2.5), y + 7.5)
+    ends = min(capsule(x, y, -5, -7.5, -5, -2.5, 1.25), capsule(x, y, 5, -7.5, 5, -2.5, 1.25))
+    return min(body, arch, ends)
+
+
+def check(x, y):
+    """A checkmark."""
+    return min(capsule(x, y, -9, 1, -3, 7.5, 2), capsule(x, y, -3, 7.5, 9.5, -7, 2))
+
+
 def half_plane(x, y, ax, ay, bx, by):
     """Signed distance to the line through a and b; negative on its left
     (seen walking from a to b)."""
@@ -145,7 +161,8 @@ def main():
             return math.exp(-((outside / GLOW_SPREAD) ** 2))
         save("glow-" + shape, 128, glow)
 
-    for name, shape in (("icon-look", eye), ("icon-clock", clock), ("icon-items", flask), ("icon-plus", plus)):
+    for name, shape in (("icon-look", eye), ("icon-clock", clock), ("icon-items", flask), ("icon-plus", plus),
+                        ("icon-bag", bag), ("icon-check", check)):
         save(name, 32, lambda x, y, d=shape: 0.5 - d(x, y))
     save("pointer", 32, lambda x, y: 0.5 - pointer(x, y))
 

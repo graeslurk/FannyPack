@@ -20,6 +20,8 @@ Custom.lua
 News.lua
 UI.lua
 Bar.lua
+Restock.lua
+Auction.lua
 Skin.lua
 Minimap.lua
 Tour.lua

@@ -16,7 +16,7 @@ local CARD_WIDTH = 500 -- natural width, for the default size
 local SCROLLBAR = 14 -- room on the right for the scroll bar
 local WIDTH = SIDEBAR_WIDTH + 20 + CARD_WIDTH + 20 + SCROLLBAR
 local MIN_WIDTH = SIDEBAR_WIDTH + 20 + 400 + 20 + SCROLLBAR
-local MIN_HEIGHT = 360
+local MIN_HEIGHT = 360 -- raised to fit the sidebar once its pages are in (CreateWindow)
 local NAV_HEIGHT, NAV_SPACING = 44, 4
 local SCREEN_MARGIN = 40
 local HEADER_HEIGHT = 72
@@ -189,10 +189,11 @@ local function HandWheelToPage(delta)
     return false
 end
 
--- Thin track with a coloured fill, a round knob and the value on the right.
-local function CreateSlider(parent, minValue, maxValue, get, onChange, width)
+-- Thin track with a coloured fill, a round knob and the value on the right
+-- (unless noValue is set).
+local function CreateSlider(parent, minValue, maxValue, get, onChange, width, noValue)
     local holder = CreateFrame("Frame", nil, parent)
-    holder:SetSize(width + 40, 24)
+    holder:SetSize(width + (noValue and 0 or 40), 24)
 
     local slider = CreateFrame("Slider", nil, holder)
     slider:SetOrientation("HORIZONTAL")
@@ -222,6 +223,7 @@ local function CreateSlider(parent, minValue, maxValue, get, onChange, width)
     local label = Text(holder, 15, C.text)
     label:SetPoint("RIGHT")
     label:SetJustifyH("RIGHT")
+    label:SetShown(not noValue)
 
     local initializing = true
     slider:SetScript("OnValueChanged", function(_, newValue)
@@ -238,11 +240,13 @@ local function CreateSlider(parent, minValue, maxValue, get, onChange, width)
     slider:SetValue(get())
     initializing = false
 
-    updaters[#updaters + 1] = function()
+    -- Moves the knob to the current value without calling onChange.
+    function holder:Update()
         initializing = true
         slider:SetValue(get())
         initializing = false
     end
+    updaters[#updaters + 1] = function() holder:Update() end
     return holder
 end
 
@@ -389,6 +393,81 @@ local function CreateTextInput(parent, width, placeholderText)
     box:SetScript("OnEditFocusLost", function() SetColor(border, C.controlBorder) end)
     box:SetScript("OnTextChanged", function(self) placeholder:SetShown(self:GetText() == "") end)
     return box
+end
+
+-- "1g 25s 50c" style text for an amount of copper.
+local function FormatMoneyText(copper)
+    local gold, silver, rest = math.floor(copper / 10000), math.floor(copper / 100) % 100, copper % 100
+    local parts = {}
+    if gold > 0 then parts[#parts + 1] = gold .. "g" end
+    if silver > 0 then parts[#parts + 1] = silver .. "s" end
+    if rest > 0 or #parts == 0 then parts[#parts + 1] = rest .. "c" end
+    return table.concat(parts, " ")
+end
+
+-- Parses "25s50c", "1g 2s", "75c" or a plain number (copper). Returns nil
+-- if the text isn't a valid amount.
+local function ParseMoneyText(text)
+    text = text:lower():gsub("%s+", "")
+    if text:match("^%d+$") then return tonumber(text) end
+    local total = 0
+    local rest = text:gsub("(%d+)([gsc])", function(amount, unit)
+        total = total + tonumber(amount) * (unit == "g" and 10000 or unit == "s" and 100 or 1)
+        return ""
+    end)
+    if text == "" or rest ~= "" then return nil end
+    return total
+end
+
+-- A slider over preset amounts plus a text box for typing any amount, as
+-- Pocket Goblin's. The slider tops out at the last preset; typed amounts
+-- can go higher.
+local function CreateMoneyInput(parent, presets, get, set)
+    local function NearestIndex()
+        local copper, best = get(), 1
+        for i, preset in ipairs(presets) do
+            if math.abs(preset - copper) < math.abs(presets[best] - copper) then best = i end
+        end
+        return best
+    end
+
+    local holder = CreateFrame("Frame", nil, parent)
+    holder:SetSize(236, 28)
+    local box = CreateTextInput(holder, 96, "")
+    box:SetPoint("RIGHT")
+    box:SetMaxLetters(16)
+    local function Show() box:SetText(FormatMoneyText(get())) end
+
+    local slider = CreateSlider(holder, 1, #presets, NearestIndex, function(index)
+        set(presets[math.floor(index + 0.5)])
+        Show()
+    end, 124, true)
+    slider:SetPoint("LEFT")
+
+    box:SetScript("OnEnterPressed", box.ClearFocus) -- which applies it
+    box:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+    box:HookScript("OnEditFocusLost", function(self)
+        self:HighlightText(0, 0)
+        local copper = ParseMoneyText(self:GetText())
+        if copper and copper ~= get() then
+            set(copper)
+            slider:Update()
+        end
+        Show() -- tidy up, or undo invalid input
+    end)
+    box:SetScript("OnEscapePressed", function(self)
+        Show()
+        self:ClearFocus()
+    end)
+    box:SetScript("OnEnter", function(self)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L["Type an amount like 1g50c, then press Enter."], 1, 1, 1, 1, true)
+        GameTooltip:Show()
+    end)
+    box:SetScript("OnLeave", GameTooltip_Hide)
+    updaters[#updaters + 1] = function() if not box:HasFocus() then Show() end end
+    Show()
+    return holder
 end
 
 ns.CreateButton = CreateButton -- also in the tour's bubbles
@@ -1055,6 +1134,14 @@ local function CreateUsingItemsCard(parent)
         function(p)
             return CreateToggle(p, function() return ns.db.useOnTarget end, ns.SetUseOnTarget)
         end)
+    if select(2, UnitClass("player")) == "HUNTER" then
+        AddRow(card, L["Pet shares your food"],
+            L["Your pet eats the same food as you when it likes it, so you only carry one kind. Never uses buff food."],
+            function(p)
+                return CreateToggle(p, function() return ns.db.petSharesFood end, ns.SetPetSharesFood)
+            end)
+        NewsDot(card, "petSharesFood")
+    end
     -- Mages also have imbue scrolls, which replace an oil like any stone.
     local mage = select(2, UnitClass("player")) == "MAGE"
     local weaponText = L["What the button uses first when you carry more than one kind. Stones always go on a weapon they fit: sharpening stones on blades, weightstones on maces and staves. Shift-click puts one on your off-hand."]
@@ -1553,8 +1640,9 @@ local function CreateScrollOrderCard(parent)
     return card
 end
 
--- A small "- 5 +" control for a number from 0 (shown as "off") up.
-local function CreateStepper(parent, get, set)
+-- A small "- 5 +" control for a number from 0 (shown as "off") up. step:
+-- how much a click changes it, 1 if unset; Shift-click always goes by 1.
+local function CreateStepper(parent, get, set, step)
     local holder = CreateFrame("Frame", nil, parent)
     holder:SetSize(96, 24)
 
@@ -1570,7 +1658,7 @@ local function CreateStepper(parent, get, set)
         button:SetScript("OnEnter", function() SetColor(bg, C.controlHover) end)
         button:SetScript("OnLeave", function() SetColor(bg, C.control) end)
         button:SetScript("OnClick", function()
-            set(get() + delta)
+            set(get() + delta * (IsShiftKeyDown() and 1 or step or 1))
             holder:Update()
         end)
         return button
@@ -1594,35 +1682,30 @@ local function CreateStepper(parent, get, set)
     return holder
 end
 
--- Every button's low-stock limit in one place, in bar order. The same
--- limits are at the bottom of each button's right-click list.
-local function CreateLowStockCard(parent)
-    local card = CreateCard(parent, L["Low stock"], CARD_WIDTH)
-    AddRow(card, L["Low-stock warning"],
-        L["A button's count turns red when you're down to its limit or fewer. You can also set a limit at the bottom of the button's right-click list."],
-        function(p)
-            return CreateToggle(p, function() return ns.db.lowStockWarning end, ns.SetLowStockWarning)
-        end)
-
-    local rows, top = {}, nil
-    local function Layout()
-        local i = 0
+-- The buttons you have, in bar order, as rows for AddNumbers. has(kind)
+-- says which ones.
+local function ButtonRows(has)
+    return function()
+        local list = {}
         for _, key in ipairs(ns.Order()) do
-            local row = rows[key]
-            if row then
-                i = i + 1
-                row:ClearAllPoints()
-                row:SetPoint("TOPLEFT", 20, top - (i - 1) * 36)
+            local kind = ns.KIND_BY_KEY[key]
+            if kind and ns.IsAvailable(key) and has(kind) then
+                list[#list + 1] = { key = key, name = kind.name, icon = ns.KindIcon(kind) }
             end
         end
+        return list
     end
+end
 
-    -- With the warning off, the limits are kept but dimmed.
-    local function Dim()
-        for _, row in pairs(rows) do row:SetAlpha(ns.db.lowStockWarning and 1 or 0.4) end
-    end
+-- Turns a card with a row or two of its own into one with a list of numbers
+-- under them. options: list() returns the rows, { key, name, icon } and
+-- optionally itemID (for a tooltip) and step; get(key) and set(key, value)
+-- are the number, step is the stepper's, and isOn() (optional) is false to
+-- dim the numbers.
+local function AddNumbers(card, options)
+    local rows, top = {}, nil
 
-    local function MakeRow(kind)
+    local function MakeRow(entry)
         local row = CreateFrame("Frame", nil, card)
         row:SetHeight(32)
         Rounded(row, "BACKGROUND", C.control)
@@ -1630,56 +1713,155 @@ local function CreateLowStockCard(parent)
         row.icon:SetSize(22, 22)
         row.icon:SetPoint("LEFT", 8, 0)
         row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-        local stepper = CreateStepper(row, function() return ns.LowStock(kind.key) end, function(value)
-            ns.SetLowStock(kind.key, value)
-        end)
+        local stepper = CreateStepper(row, function() return options.get(entry.key) end, function(value)
+            options.set(entry.key, value)
+        end, entry.step or options.step)
         stepper:SetPoint("RIGHT", -8, 0)
         row.name = Text(row, 14, C.text)
         row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
         row.name:SetPoint("RIGHT", stepper, "LEFT", -8, 0)
         row.name:SetWordWrap(false)
-        rows[kind.key] = row
+        if entry.itemID then
+            row:EnableMouse(true)
+            row:SetScript("OnEnter", function(self)
+                GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+                GameTooltip:SetItemByID(self.itemID)
+                GameTooltip:Show()
+            end)
+            row:SetScript("OnLeave", GameTooltip_Hide)
+        end
+        rows[entry.key] = row
         return row
     end
 
-    -- A row per button with a count (camp gear has none), following custom
-    -- buttons as they come and go.
+    -- Follows the list as its rows come, go and change order. Returns how
+    -- many there are.
     local function Sync()
-        for _, kind in ipairs(ns.KINDS) do
-            if ns.IsAvailable(kind.key) and not kind.flyout then
-                local row = rows[kind.key] or MakeRow(kind)
-                row.icon:SetTexture(ns.KindIcon(kind))
-                row.name:SetText(kind.name)
-                row:Show()
-            end
+        local on = not options.isOn or options.isOn()
+        local list = options.list()
+        for _, row in pairs(rows) do row:Hide() end
+        for i, entry in ipairs(list) do
+            local row = rows[entry.key] or MakeRow(entry)
+            row.itemID = entry.itemID
+            row.icon:SetTexture(entry.icon)
+            row.name:SetText(entry.name)
+            row:SetWidth(card:GetWidth() - 40)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 20, top - (i - 1) * 36)
+            row:SetAlpha(on and 1 or 0.4)
+            row:Show()
         end
-        for key, row in pairs(rows) do
-            if not ns.KIND_BY_KEY[key] then
-                row:Hide()
-                rows[key] = nil
-            end
-        end
+        return #list
     end
     updaters[#updaters + 1] = Sync
-    updaters[#updaters + 1] = Layout -- follows changes to the order
-    updaters[#updaters + 1] = Dim
 
-    -- The switch's row on top, then the list.
+    -- The card's own rows on top, then the list.
     function card:Relayout(width)
         self:SetWidth(width)
         LayoutCard(self)
         top = -self:GetHeight() + 4
-        Sync()
-        local count = 0
-        for _, row in pairs(rows) do
-            row:SetWidth(width - 40)
-            count = count + 1
-        end
-        Layout()
-        Dim()
+        local count = Sync()
         self:SetHeight(-top + count * 36 - 4 + 20)
     end
     card:Relayout(CARD_WIDTH)
+end
+
+-- Every button's low-stock limit in one place. The same limits are at the
+-- bottom of each button's right-click list. With the warning off, they're
+-- kept but dimmed.
+local function CreateLowStockCard(parent)
+    local card = CreateCard(parent, L["Low stock"], CARD_WIDTH)
+    AddRow(card, L["Low-stock warning"],
+        L["A button's count turns red when you're down to its limit or fewer. You can also set a limit at the bottom of the button's right-click list."],
+        function(p)
+            return CreateToggle(p, function() return ns.db.lowStockWarning end, ns.SetLowStockWarning)
+        end)
+    AddNumbers(card, {
+        list = ButtonRows(function(kind) return not kind.flyout end), -- camp gear has no count
+        get = ns.LowStock,
+        set = ns.SetLowStock,
+        isOn = function() return ns.db.lowStockWarning end,
+    })
+    return card
+end
+
+-- Slider steps for "Money to keep", in copper (up to 100 gold).
+local KEEP_AMOUNTS = { 0, 100, 500, 1000, 2500, 5000, 10000, 25000, 50000, 100000, 250000, 500000, 1000000 }
+
+-- A restock card's on/off switch, level with its title (ns.RestockOn).
+local function AddRestockSwitch(card, group)
+    local toggle = CreateToggle(card, function() return ns.RestockOn(group) end, function(value)
+        ns.SetRestockOn(group, value)
+    end)
+    toggle:SetPoint("TOPRIGHT", -20, -17)
+end
+
+-- How many of each button's items to buy back up to at a vendor (Restock.lua).
+local function CreateRestockCard(parent)
+    local card = CreateCard(parent, L["Restock at vendors"], CARD_WIDTH)
+    NewsCardDot(card, "restock")
+    AddRestockSwitch(card, "buttons")
+    AddRow(card, L["Restock to"],
+        L["The most to carry of each. Vendors that sell it offer to fill you up. Shift-click - or + to go by one."])
+    AddRow(card, L["Money to keep"], L["Restocking never takes you below this. 0c means no limit."],
+        function(p)
+            return CreateMoneyInput(p, KEEP_AMOUNTS, function() return ns.db.restockKeep end, ns.SetRestockKeep)
+        end)
+    AddNumbers(card, { list = ButtonRows(ns.CanRestock), get = ns.RestockTo, set = ns.SetRestockTo, step = 5,
+        isOn = function() return ns.RestockOn("buttons") end })
+    return card
+end
+
+-- The same for the reagents of your spells. nil for a class without any.
+local function CreateReagentsCard(parent)
+    if not ns.HasReagents() then return nil end
+    local card = CreateCard(parent, L["Class reagents"], CARD_WIDTH)
+    NewsCardDot(card, "reagents")
+    AddRestockSwitch(card, "reagents")
+    AddRow(card, L["Restock to"],
+        L["The most to carry of what your spells use up."])
+    local waiting = false
+    AddNumbers(card, {
+        list = function()
+            local list = ns.Reagents()
+            for _, entry in ipairs(list) do
+                local name, _, _, _, _, _, _, _, _, icon = C_Item.GetItemInfo(entry.itemID)
+                entry.name, entry.icon = name or "...", icon
+                if not name then
+                    C_Item.RequestLoadItemDataByID(entry.itemID)
+                    if not waiting then -- named once it has loaded
+                        waiting = true
+                        C_Timer.After(0.5, function()
+                            waiting = false
+                            ns.RefreshWindow()
+                        end)
+                    end
+                end
+            end
+            return list
+        end,
+        get = ns.RestockTo,
+        set = ns.SetRestockTo,
+        step = 5,
+        isOn = function() return ns.RestockOn("reagents") end,
+    })
+    return card
+end
+
+-- The same for a hunter's arrows or bullets. nil for other classes.
+local function CreateAmmoCard(parent)
+    if not ns.UsesAmmo() then return nil end
+    local card = CreateCard(parent, L["Ammo"], CARD_WIDTH)
+    NewsCardDot(card, "ammo")
+    AddRestockSwitch(card, "ammo")
+    AddRow(card, L["Restock to"],
+        L["The most arrows or bullets to carry. Buys the best you can use, 200 at a time."])
+    AddNumbers(card, {
+        list = function() return { ns.AmmoRow() } end,
+        get = ns.RestockTo,
+        set = ns.SetRestockTo,
+        isOn = function() return ns.RestockOn("ammo") end,
+    })
     return card
 end
 
@@ -1694,23 +1876,43 @@ end
 local customCards = {} -- [button key] = its card
 local itemBoxes = {} -- the cards' "add an item" fields, for Shift-clicked links
 
--- Shift-clicking an item while a card's field has the focus adds that item
--- (the game offers the link to the chat, which has no field open then).
--- Newer clients go through ChatFrameUtil, and one may call the other: the
--- same link twice in a moment counts once.
+-- The field a Shift-clicked item goes to: the one you're typing in, or the
+-- only one on the page. Not while you're typing anywhere else, like in chat.
+local function BoxForLink(link)
+    local visible, count = nil, 0
+    for box in pairs(itemBoxes) do
+        if box:IsVisible() then
+            if box:HasFocus() then return box end
+            visible, count = box, count + 1
+        end
+    end
+    if count ~= 1 or not link:find("item:", 1, true) then return nil end
+    if GetCurrentKeyBoardFocus and GetCurrentKeyBoardFocus() then return nil end
+    if ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow() then return nil end
+    return visible
+end
+
+-- Shift-clicking an item adds it to that field's card (the game offers the
+-- link to the chat first). Newer clients go through ChatFrameUtil, and one
+-- may call the other: the same link twice in a moment counts once.
 local lastLink, lastLinkTime
 local function OnInsertLink(link)
     if not link or (link == lastLink and GetTime() - lastLinkTime < 0.2) then return end
-    for box in pairs(itemBoxes) do
-        if box:IsVisible() and box:HasFocus() then
-            lastLink, lastLinkTime = link, GetTime()
-            box.addLink(link)
-            return
-        end
-    end
+    local box = BoxForLink(link)
+    if not box then return end
+    lastLink, lastLinkTime = link, GetTime()
+    box.addLink(link)
 end
 if ChatFrameUtil and ChatFrameUtil.InsertLink then hooksecurefunc(ChatFrameUtil, "InsertLink", OnInsertLink) end
 if ChatEdit_InsertLink then hooksecurefunc("ChatEdit_InsertLink", OnInsertLink) end
+
+-- With no chat to put the link in, the same click goes on to split the
+-- stack. Closed right away, which also keeps bag addons from opening their own.
+if StackSplitFrame and StackSplitFrame.OpenStackSplitFrame then
+    hooksecurefunc(StackSplitFrame, "OpenStackSplitFrame", function(self)
+        if lastLinkTime == GetTime() then self:Hide() end
+    end)
+end
 
 local function CreateCustomIntroCard(parent)
     local card = CreateCard(parent, L["Your own buttons"], CARD_WIDTH)
@@ -1746,34 +1948,14 @@ local function CreateCustomIntroCard(parent)
     return card
 end
 
-local ITEM_STEP = 36
-
--- One custom button: its name, Delete, its items in order (the first one
--- you carry is used) and a way to add more. Drop an item from your bags
--- anywhere on the card to add it.
-local function CreateCustomCard(parent, key)
-    local card = CreateCard(parent, "", CARD_WIDTH)
-    local rows, shown = {}, 0
-    local note -- under the add field: why an item couldn't be added, or where it came from
-
-    local intro = Text(card, 12, C.muted)
-    intro:SetPoint("TOPLEFT", 20, -52)
-    intro:SetText(L["Uses the first item from the top that you carry. Drag items here from your bags, Shift-click one, or type its name."])
-
-    local nameBox = CreateTextInput(card, 200, L["Button name"])
-    nameBox:SetMaxLetters(24)
-    local function Rename(self)
-        local kind = ns.KIND_BY_KEY[key]
-        if kind and not ns.RenameCustomButton(key, self:GetText()) then self:SetText(kind.name) end
-    end
-    nameBox:SetScript("OnEnterPressed", function(self)
-        Rename(self)
-        self:ClearFocus()
-    end)
-    nameBox:HookScript("OnEditFocusLost", Rename)
-
-    local delete = CreateConfirmButton(card, L["Delete"], 90, "danger", function() ns.DeleteCustomButton(key) end)
-    delete:SetHeight(28)
+-- The row that adds items to a card: a slot to drop one on and a field to
+-- type one, with a note under it when something's up. Dropping an item
+-- anywhere on the card works too. addItem(itemID) returns whether it was
+-- added, and the note (optional). Returns { TakeCursorItem, Place }.
+local function CreateItemAdder(card, addItem)
+    local adder = {}
+    local note = Text(card, 12, C.danger)
+    note:Hide()
 
     local function Say(text, color)
         note:SetText(text or "")
@@ -1783,12 +1965,8 @@ local function CreateCustomCard(parent, key)
     end
 
     local function AddItem(itemID)
-        local ok, result = ns.AddCustomItem(key, itemID)
-        if ok then
-            Say(result and L["Moved here from %s."]:format(result) or nil, C.muted)
-        else
-            Say(result, C.danger)
-        end
+        local ok, message = addItem(itemID)
+        Say(message, ok and C.muted or C.danger)
         return ok
     end
 
@@ -1848,8 +2026,64 @@ local function CreateCustomCard(parent, key)
     end
     itemBoxes[itemBox] = true
 
-    note = Text(card, 12, C.danger)
-    note:Hide()
+    adder.TakeCursorItem = TakeCursorItem
+    -- Puts the row at y, for a card this wide. Returns where it ends.
+    function adder.Place(y, width)
+        slot:ClearAllPoints()
+        slot:SetPoint("TOPLEFT", 20, y)
+        add:ClearAllPoints()
+        add:SetPoint("TOPRIGHT", -20, y)
+        itemBox:ClearAllPoints()
+        itemBox:SetPoint("LEFT", slot, "RIGHT", 8, 0)
+        itemBox:SetWidth(width - 40 - 28 - 8 - 8 - 70)
+        y = y - 28
+        if note:IsShown() then
+            note:SetWidth(width - 40)
+            note:ClearAllPoints()
+            note:SetPoint("TOPLEFT", 20, y - 8)
+            y = y - 8 - note:GetStringHeight()
+        end
+        return y
+    end
+    card:SetScript("OnHide", function() note:Hide() end) -- old news by the next visit
+    return adder
+end
+
+local ITEM_STEP = 36
+
+-- One custom button: its name, Delete, its items in order (the first one
+-- you carry is used) and a way to add more. Drop an item from your bags
+-- anywhere on the card to add it.
+local function CreateCustomCard(parent, key)
+    local card = CreateCard(parent, "", CARD_WIDTH)
+    local rows, shown = {}, 0
+
+    local intro = Text(card, 12, C.muted)
+    intro:SetPoint("TOPLEFT", 20, -52)
+    intro:SetText(L["Uses the first item from the top that you carry. Drag items here from your bags, Shift-click one, or type its name."])
+
+    local nameBox = CreateTextInput(card, 200, L["Button name"])
+    nameBox:SetMaxLetters(24)
+    local function Rename(self)
+        local kind = ns.KIND_BY_KEY[key]
+        if kind and not ns.RenameCustomButton(key, self:GetText()) then self:SetText(kind.name) end
+    end
+    nameBox:SetScript("OnEnterPressed", function(self)
+        Rename(self)
+        self:ClearFocus()
+    end)
+    nameBox:HookScript("OnEditFocusLost", Rename)
+
+    local delete = CreateConfirmButton(card, L["Delete"], 90, "danger", function() ns.DeleteCustomButton(key) end)
+    delete:SetHeight(28)
+
+    local adder = CreateItemAdder(card, function(itemID)
+        local ok, result = ns.AddCustomItem(key, itemID)
+        if ok then result = result and L["Moved here from %s."]:format(result) end
+        return ok, result
+    end)
+    local TakeCursorItem = adder.TakeCursorItem
+
     local empty = Text(card, 13, C.muted)
     empty:SetText(L["No items yet."])
 
@@ -2075,20 +2309,7 @@ local function CreateCustomCard(parent, key)
         for i = 1, shown do rows[i]:SetWidth(width - 40) end
         PlaceRows()
         y = y - (shown > 0 and shown * ITEM_STEP or empty:GetStringHeight() + 14)
-        slot:ClearAllPoints()
-        slot:SetPoint("TOPLEFT", 20, y)
-        add:ClearAllPoints()
-        add:SetPoint("TOPRIGHT", -20, y)
-        itemBox:ClearAllPoints()
-        itemBox:SetPoint("LEFT", slot, "RIGHT", 8, 0)
-        itemBox:SetWidth(width - 40 - 28 - 8 - 8 - 70)
-        y = y - 28
-        if note:IsShown() then
-            note:SetWidth(width - 40)
-            note:ClearAllPoints()
-            note:SetPoint("TOPLEFT", 20, y - 8)
-            y = y - 8 - note:GetStringHeight()
-        end
+        y = adder.Place(y, width)
         -- The glow switch's row, like the cards' other rows (see LayoutCard).
         y = y - 20
         local textWidth = width - 40 - glow:GetWidth() - 24
@@ -2106,8 +2327,178 @@ local function CreateCustomCard(parent, key)
         self:SetHeight(-y + 20)
     end
 
-    card:SetScript("OnHide", function() note:Hide() end) -- old news by the next visit
     card:Fill()
+    card:Relayout(CARD_WIDTH)
+    return card
+end
+
+-- Your own restock list, on the Restock page (ns.RestockList in Restock.lua):
+-- each item with how many to carry.
+local function CreateRestockListCard(parent)
+    local card = CreateCard(parent, L["Your restock list"], CARD_WIDTH)
+    NewsCardDot(card, "restockList")
+    AddRestockSwitch(card, "list")
+    local intro = Text(card, 12, C.muted)
+    intro:SetPoint("TOPLEFT", 20, -52)
+    intro:SetText(L["Other things this character should carry, from vendors or the auction house. Drag items here, Shift-click one in your bags, or type its name."])
+    local empty = Text(card, 13, C.muted)
+    empty:SetText(L["No items yet."])
+    local adder = CreateItemAdder(card, ns.AddListedItem)
+    local rows = {}
+
+    local function AmountOf(itemID)
+        for _, item in ipairs(ns.RestockList()) do
+            if item.itemID == itemID then return item.amount end
+        end
+        return 1
+    end
+
+    local function GetRow(i)
+        if rows[i] then return rows[i] end
+        local row = CreateFrame("Frame", nil, card)
+        row:SetHeight(32)
+        Rounded(row, "BACKGROUND", C.control)
+        row:EnableMouse(true)
+        row:SetScript("OnReceiveDrag", adder.TakeCursorItem)
+        row:SetScript("OnMouseUp", adder.TakeCursorItem)
+        row:SetScript("OnEnter", function(self)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetItemByID(self.itemID)
+            GameTooltip:Show()
+        end)
+        row:SetScript("OnLeave", GameTooltip_Hide)
+        row.icon = row:CreateTexture(nil, "ARTWORK")
+        row.icon:SetSize(22, 22)
+        row.icon:SetPoint("LEFT", 8, 0)
+        row.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+
+        row.remove = CreateFrame("Button", nil, row)
+        row.remove:SetSize(24, 24)
+        row.remove:SetPoint("RIGHT", -4, 0)
+        local x = Icon(row.remove, "icon-close", 10, C.muted)
+        x:SetPoint("CENTER")
+        row.remove:SetScript("OnEnter", function(self)
+            SetColor(x, C.text)
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L["Take it off your list"], 1, 1, 1)
+            GameTooltip:Show()
+        end)
+        row.remove:SetScript("OnLeave", function() SetColor(x, C.muted); GameTooltip:Hide() end)
+        row.remove:SetScript("OnClick", function()
+            row.box:ClearFocus()
+            ns.RemoveListedItem(row.itemID)
+            ns.RefreshWindow()
+        end)
+
+        -- The amount: typed, or - and + to the next five (Shift: by one).
+        local function Show() row.box:SetText(tostring(AmountOf(row.itemID))) end
+        local function Step(label, direction)
+            local button = CreateFrame("Button", nil, row)
+            button:SetSize(24, 24)
+            local bg = Rounded(button, "BACKGROUND", C.card)
+            Rounded(button, "BORDER", C.controlBorder, "rounded-border")
+            local text = Text(button, 14, C.text)
+            text:SetPoint("CENTER", 0, 1)
+            text:SetText(label)
+            button:SetScript("OnEnter", function() SetColor(bg, C.controlHover) end)
+            button:SetScript("OnLeave", function() SetColor(bg, C.card) end)
+            button:SetScript("OnClick", function()
+                row.box:ClearFocus()
+                local amount = AmountOf(row.itemID)
+                if IsShiftKeyDown() then
+                    amount = amount + direction
+                elseif direction > 0 then
+                    amount = (math.floor(amount / 5) + 1) * 5
+                else
+                    amount = (math.ceil(amount / 5) - 1) * 5
+                end
+                ns.SetListedAmount(row.itemID, amount)
+                Show()
+            end)
+            return button
+        end
+        row.plus = Step("+", 1)
+        row.plus:SetPoint("RIGHT", row.remove, "LEFT", -4, 0)
+        row.box = CreateTextInput(row, 48, "")
+        row.box:SetHeight(24)
+        row.box:SetNumeric(true)
+        row.box:SetMaxLetters(4)
+        row.box:SetTextInsets(2, 2, 0, 0)
+        row.box:SetJustifyH("CENTER")
+        row.box:SetPoint("RIGHT", row.plus, "LEFT", -4, 0)
+        row.box:SetScript("OnEnterPressed", row.box.ClearFocus) -- which applies it
+        row.box:HookScript("OnEditFocusGained", function(self) self:HighlightText() end)
+        row.box:HookScript("OnEditFocusLost", function(self)
+            self:HighlightText(0, 0)
+            local amount = tonumber(self:GetText())
+            if amount and amount > 0 then ns.SetListedAmount(row.itemID, amount) end
+            Show()
+        end)
+        row.box:SetScript("OnEscapePressed", function(self)
+            Show()
+            self:ClearFocus()
+        end)
+        row.minus = Step("-", -1)
+        row.minus:SetPoint("RIGHT", row.box, "LEFT", -4, 0)
+        row.ShowAmount = Show
+
+        row.count = Text(row, 12, C.muted)
+        row.count:SetPoint("RIGHT", row.minus, "LEFT", -10, 0)
+        row.count:SetJustifyH("RIGHT")
+        row.name = Text(row, 14, C.text)
+        row.name:SetPoint("LEFT", row.icon, "RIGHT", 10, 0)
+        row.name:SetPoint("RIGHT", row.count, "LEFT", -8, 0)
+        row.name:SetWordWrap(false)
+        rows[i] = row
+        return row
+    end
+
+    local loading = false -- a refresh is coming for names the game hadn't loaded
+    function card:Relayout(width)
+        self:SetWidth(width)
+        intro:SetWidth(width - 40)
+        local y = -52 - intro:GetStringHeight() - 14
+        local list, missing = ns.RestockList(), false
+        for i, item in ipairs(list) do
+            local row = GetRow(i)
+            row.itemID = item.itemID
+            local name, _, quality = C_Item.GetItemInfo(item.itemID)
+            if not name then
+                C_Item.RequestLoadItemDataByID(item.itemID)
+                missing = true
+            end
+            local color = quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[quality]
+            name = name or ("#" .. item.itemID)
+            row.name:SetText(color and color.hex and (color.hex .. name .. "|r") or name)
+            row.icon:SetTexture(select(5, C_Item.GetItemInfoInstant(item.itemID)))
+            local have = L["have %d"]:format((C_Item.GetItemCount or GetItemCount)(item.itemID))
+            local mail = ns.InMail(item.itemID)
+            if mail > 0 then have = have .. ", " .. L["%d in the mail"]:format(mail) end
+            row.count:SetText(have)
+            if not row.box:HasFocus() then row.ShowAmount() end
+            row:SetWidth(width - 40)
+            row:ClearAllPoints()
+            row:SetPoint("TOPLEFT", 20, y)
+            row:SetAlpha(ns.RestockOn("list") and 1 or 0.4)
+            row:Show()
+            y = y - ITEM_STEP
+        end
+        for i = #list + 1, #rows do rows[i]:Hide() end
+        empty:SetShown(#list == 0)
+        if #list == 0 then
+            empty:ClearAllPoints()
+            empty:SetPoint("TOPLEFT", 20, y)
+            y = y - empty:GetStringHeight() - 14
+        end
+        self:SetHeight(-adder.Place(y, width) + 20)
+        if missing and not loading then
+            loading = true
+            C_Timer.After(0.5, function()
+                loading = false
+                ns.RefreshWindow()
+            end)
+        end
+    end
     card:Relayout(CARD_WIDTH)
     return card
 end
@@ -2441,6 +2832,8 @@ local PAGES = {
         cards = { CreateLookCard } },
     { key = "reminders", title = L["Reminders"], subtitle = L["Glows & low stock"], icon = "icon-clock",
         cards = { CreateGlowLookCard, CreateRemindersCard, CreateScrollOrderCard, CreateLowStockCard } },
+    { key = "restock", title = L["Restock"], subtitle = L["Vendors & auction house"], icon = "icon-bag",
+        cards = { CreateRestockCard, CreateReagentsCard, CreateAmmoCard, CreateRestockListCard } },
     { key = "profiles", title = L["Profiles"], subtitle = L["Setups for roles & characters"], icon = "icon-profile",
         cards = { CreateProfilesCard } },
 }
@@ -2790,7 +3183,7 @@ local function CreateWindow()
         scroll:SetPoint("TOPLEFT")
         scroll:SetPoint("BOTTOMRIGHT", -SCROLLBAR, 0)
         local cards = {}
-        for _, create in ipairs(info.cards) do cards[#cards + 1] = create(content) end
+        for _, create in ipairs(info.cards) do cards[#cards + 1] = create(content) end -- nil: not for your class
         local nav = CreateNavButton(sidebar, info, navY)
         navY = navY - nav:GetHeight() - NAV_SPACING
         local page = { frame = frame, scroll = scroll, content = content, cards = cards, nav = nav }
@@ -2802,6 +3195,7 @@ local function CreateWindow()
         end
         tallest = math.max(tallest, LayoutPage(info.key))
     end
+    MIN_HEIGHT = math.max(MIN_HEIGHT, HEADER_HEIGHT + 1 - navY)
     CreateResizeGrip()
 
     -- The saved size, or tall enough for the longest page, as far as the

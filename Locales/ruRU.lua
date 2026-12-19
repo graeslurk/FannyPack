@@ -175,6 +175,8 @@ ns.AddTranslations("ruRU", {
     ["Position & layout"] = "Положение и расположение",
     ["Shape, size & fading"] = "Форма, размер и затухание",
     ["Glows & low stock"] = "Подсветка и запас",
+    ["Restock"] = "Пополнение",
+    ["Vendors & auction house"] = "Торговцы и аукцион",
     ["Setups for roles & characters"] = "Настройки для ролей и персонажей",
     ["Settings are in the Fanny Pack window (/fannypack)."] = "Настройки находятся в окне Fanny Pack (/fannypack).",
     ["Open Fanny Pack"] = "Открыть Fanny Pack",

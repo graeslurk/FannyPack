@@ -2214,11 +2214,18 @@ local function CreatePicker()
     preferLine:SetPoint("TOPRIGHT", -8, 0)
     local preferLabel = ns.Text(prefer, 12, C.muted)
     preferLabel:SetPoint("LEFT", 10, -1)
-    preferLabel:SetText(L["Use up low-level ones first"])
+    prefer.label = preferLabel
     prefer.toggle = ns.CreateToggle(prefer, function()
-        return picker.owner and ns.db.preferLow[picker.owner.kind.key] or false
+        local key = picker.owner and picker.owner.kind.key
+        if key == "pet" then return ns.db.petSharesFood end
+        return key and ns.db.preferLow[key] or false
     end, function(value)
-        ns.SetPreferLow(picker.owner.kind.key, value)
+        local key = picker.owner.kind.key
+        if key == "pet" then
+            ns.SetPetSharesFood(value)
+        else
+            ns.SetPreferLow(key, value)
+        end
     end)
     prefer.toggle:SetPoint("RIGHT", -6, -1)
     picker.prefer = prefer
@@ -2291,9 +2298,11 @@ function ns.RefreshPicker()
         Add(nil, nil, "|cff8a8b93" .. L["None in your bags."] .. "|r", "", false, false)
     else
         if not listOnly then
+            local shared = kind.key == "pet" and ns.SharedPetFood()
             local automatic = kind.custom and L["First in your list"]
+                or shared and L["The food you eat"]
                 or kind.key == "pet" and L["Cheapest that keeps it happy"] or L["Best available"]
-            Add(nil, list[1].icon, automatic, "", true, not usingChoice)
+            Add(nil, (shared or list[1]).icon, automatic, "", true, not usingChoice)
         end
         for _, entry in ipairs(list) do
             local name = entry.name
@@ -2327,8 +2336,9 @@ function ns.RefreshPicker()
     -- Eat & drink picks nothing itself: its items come from Food and Drink.
     -- Camp gear has neither a pick nor a count. Custom buttons go by your
     -- list, not by level. The pet button already takes the lowest food that
-    -- keeps your pet happy; lower still would please it less.
-    local noPrefer = kind.combo or listOnly or kind.custom or kind.key == "pet"
+    -- keeps your pet happy; its setting is whether it shares yours instead.
+    local noPrefer = kind.combo or listOnly or kind.custom
+    picker.prefer.label:SetText(kind.key == "pet" and L["Pet shares your food"] or L["Use up low-level ones first"])
     picker.footer:SetShown(not listOnly)
     picker.prefer:SetShown(not noPrefer)
     picker.prefer.toggle:Update(true)

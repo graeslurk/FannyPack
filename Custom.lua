@@ -145,7 +145,7 @@ function ns.DeleteCustomButton(key)
     _G["BINDING_NAME_" .. command] = nil
     for _, profile in pairs(ns.account.profiles) do
         if profile.order then RemoveValue(profile.order, key) end
-        for _, field in ipairs({ "buttons", "combat", "lowStock", "preferLow" }) do
+        for _, field in ipairs({ "buttons", "combat", "lowStock", "restock", "preferLow" }) do
             if profile[field] then profile[field][key] = nil end
         end
     end
