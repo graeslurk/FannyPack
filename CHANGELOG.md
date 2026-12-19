@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.13.0
+
+New:
+- **Restock at vendors**: on the new **Restock** page, set how much food, drink and pet food to carry, and anything on your custom buttons. At a vendor that sells something you're short on, a panel beside the vendor window lists what to buy and what it costs. Change the amounts or click a line to skip it; nothing is bought until you click. It never goes over the amount you set, buys the best food and drink you can use (or the one you picked), and stops at your **Money to keep**. Nothing is restocked until you set an amount
+- **Class reagents**: the same for what your spells use up, like Ankhs, teleport and portal runes, candles, Rebirth seeds and poison ingredients. Each shows up once you know the spell
+- **Ammo** (hunters): restock arrows or bullets, whichever your ranged weapon takes, with the best the vendor has that you can use
+- **Your restock list**: anything else a character should carry, like potions. Drag items to the list, Shift-click them in your bags or type a name. Vendors that sell them offer them, and at the **auction house** a panel lists what you're short on; click one to search for it. Opening an item from the list there fills in how many you need, and what you've bought gets a checkmark and counts as in the mail until you collect it. With **Auctionator** you can search for everything at once or save it as a shopping list
+- **Pet shares your food** (hunters): the Pet button uses the food you eat yourself when your pet likes it, so you only carry one kind. Turn it on on the Items page or in the Pet button's right-click list
+
+Each part of the Restock page has its own switch, and turning it off keeps your amounts.
+
+Fixed:
+- **Shift-clicking an item** in your bags adds it to a custom button without splitting the stack, and without clicking the field first when you have only one custom button
+
 ## 1.12.0
 
 New:
