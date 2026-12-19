@@ -636,6 +636,14 @@ local function Classify(itemID)
         return key or nil
     end
 
+    -- Before the item's class: Lesser Wizard Oil and Lesser Mana Oil are trade goods.
+    local listed = (HEALTHSTONES[itemID] and "healthstone") or (WEAPON_ITEMS[itemID] and "weapon")
+        or (POISONS[itemID] and "poison") or (SCROLLS[itemID] and "scroll")
+        or (RUNES[itemID] and "rune")
+    if listed then
+        itemKinds[itemID] = listed
+        return listed
+    end
     local classID, subClassID = select(6, C_Item.GetItemInfoInstant(itemID))
     if classID ~= CONSUMABLE then
         -- Only cures, explosives and camp gear get a button among the other items you can use.
@@ -672,13 +680,6 @@ local function Classify(itemID)
         end
         itemKinds[itemID] = camp and "camp" or false
         return camp and "camp" or nil
-    end
-    local listed = (HEALTHSTONES[itemID] and "healthstone") or (WEAPON_ITEMS[itemID] and "weapon")
-        or (POISONS[itemID] and "poison") or (SCROLLS[itemID] and "scroll")
-        or (RUNES[itemID] and "rune")
-    if listed then
-        itemKinds[itemID] = listed
-        return listed
     end
     if not C_Item.IsItemDataCachedByID(itemID) then
         C_Item.RequestLoadItemDataByID(itemID)
