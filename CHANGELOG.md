@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.1
+
+Fixed:
+- **Adding an item by its name** works for items you don't carry: typing a potion, elixir, reagent or trade good like Lesser Arcane Elixir on your restock list or a custom button used to say it couldn't be found. In other languages than English the first search can take a moment, and the English name works too
+- **Lesser Wizard Oil and Lesser Mana Oil** are on the weapon stone or oil button, and **Demonic Rune and Dark Rune** on the Rune button. The game files them under trade goods, so they were left off the bar
+
 ## 1.13.0
 
 New:

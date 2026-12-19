@@ -16,6 +16,7 @@ Locales/Locales.lua
 Locales/ruRU.lua
 
 FannyPack.lua
+ItemList.lua
 Custom.lua
 News.lua
 UI.lua

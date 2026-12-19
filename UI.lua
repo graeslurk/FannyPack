@@ -2011,15 +2011,21 @@ local function CreateItemAdder(card, addItem)
     local function SubmitItem()
         local text = itemBox:GetText()
         if strtrim(text) == "" then return end
-        local itemID = ns.FindItem(text)
-        if not itemID then
-            Say(L["Couldn't find that item. Drag it here from your bags, or Shift-click it."], C.danger)
-        elseif AddItem(itemID) then
-            itemBox:SetText("")
-        end
+        local answered = false
+        ns.FindItem(text, function(itemID)
+            answered = true
+            if itemBox:GetText() ~= text then return end -- you've typed on meanwhile
+            if not itemID then
+                Say(L["No item with that name. Check the spelling, or type its item ID."], C.danger)
+            elseif AddItem(itemID) then
+                itemBox:SetText("")
+            end
+        end)
+        if not answered then Say(L["Looking for it..."], C.muted) end
     end
     add:SetScript("OnClick", SubmitItem)
     itemBox:SetScript("OnEnterPressed", SubmitItem)
+    itemBox:HookScript("OnEditFocusGained", ns.LoadItemNames)
     itemBox.addLink = function(link)
         itemBox:SetText(link)
         SubmitItem()
