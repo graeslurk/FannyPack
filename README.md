@@ -189,6 +189,8 @@ until you set an amount, and each part has its own switch.
   the mail until you collect it
 - With **Auctionator** installed, search for everything on the list at once
   or save it as a shopping list
+- **Gamepad**: in the game's gamepad mode, LT and RT move between the
+  panels and the vendor or the auction house, and A presses their buttons
 
 ## In combat
 

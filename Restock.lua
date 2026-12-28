@@ -867,23 +867,31 @@ function ns.CreateSidePanel(name, parent, width, titleText, onClose, preview)
     line:SetPoint("TOPLEFT", 1, -HEADER_HEIGHT + 4)
     line:SetPoint("TOPRIGHT", -1, -HEADER_HEIGHT + 4)
 
-    OnLook(function()
+    local function Paint()
         -- (no rounded shape on a client without texture slicing)
         local rounded = ns.db and ns.db.panelCorners == "rounded" and roundBg.SetTextureSliceMargins ~= nil
+        -- In the main colour while the gamepad cursor is on the panel.
+        local border = frame.gamepadFocused and P.accent or P.border
         roundBg:SetShown(rounded)
         roundBorder:SetShown(rounded)
         if rounded then
             frame:SetBackdropColor(0, 0, 0, 0)
             frame:SetBackdropBorderColor(0, 0, 0, 0)
             SetColor(roundBg, P.bg)
-            SetColor(roundBorder, P.border)
+            SetColor(roundBorder, border)
         else
             frame:SetBackdropColor(P.bg[1], P.bg[2], P.bg[3], P.bg[4])
-            frame:SetBackdropBorderColor(P.border[1], P.border[2], P.border[3], 1)
+            frame:SetBackdropBorderColor(border[1], border[2], border[3], 1)
         end
         line:SetColorTexture(P.accent[1], P.accent[2], P.accent[3], 0.45)
         if not preview then frame:SetScale((ns.db and ns.db.panelScale or 100) / 100) end
-    end)
+    end
+    OnLook(Paint)
+    -- (Gamepad.lua)
+    function frame.SetGamepadFocus(focused)
+        frame.gamepadFocused = focused
+        Paint()
+    end
     return frame
 end
 
@@ -935,6 +943,13 @@ local function CreatePanel()
     panel.buy = PanelButton(panel, "", WIDTH - 24)
     panel.buy:SetPoint("BOTTOM", 0, 12)
     panel.buy:SetScript("OnClick", Buy)
+
+    -- In gamepad mode, a window of its own (Gamepad.lua), with the cursor
+    -- starting on Buy.
+    ns.AddGamepadPanel(panel, MerchantFrame, function()
+        if panel.buy:IsEnabled() then return panel.buy end
+        return rows[1]
+    end, panel.SetGamepadFocus)
 end
 
 local loadTries = 0
@@ -992,7 +1007,7 @@ function ns.RefreshRestock()
     panel:SetHeight(y + FOOTER_HEIGHT)
     Anchor()
     ns.UpdatePanelLook()
-    panel:Show()
+    panel:Show()    ns.RefreshGamepadPanel(panel)
 end
 
 local queued = false
