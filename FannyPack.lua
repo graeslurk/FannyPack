@@ -1812,6 +1812,10 @@ function ns.ShowDebugReport(retry)
         ns.AuraDebug(out)
         out("")
     end
+    if ns.DebugGamepadPanels then
+        ns.DebugGamepadPanels(function(text, ...) out(text:format(...)) end)
+        out("")
+    end
     ShowFrameDebug(out)
     ns.ShowCopyWindow(L["Fanny Pack debug report"], table.concat(lines, "\n"),
         L["Copy this into your bug report: it lists the items in your bags, which button each went on, and where your player frame is."])

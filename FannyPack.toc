@@ -23,6 +23,7 @@ UI.lua
 Bar.lua
 Restock.lua
 Auction.lua
+Gamepad.lua
 Skin.lua
 Minimap.lua
 Tour.lua

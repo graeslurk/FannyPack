@@ -293,6 +293,13 @@ local function CreatePanel()
     panel.note = Text(panel, 11, C.muted)
     panel.note:SetText(L["Click an item to search for it."])
     panel.note:SetPoint("BOTTOMLEFT", 14, 12)
+
+    -- In gamepad mode, a window of its own (Gamepad.lua), with the cursor
+    -- starting on Search for all (with Auctionator) or the first item.
+    ns.AddGamepadPanel(panel, AuctionHouseFrame, function()
+        if panel.search:IsVisible() and panel.search:IsEnabled() then return panel.search end
+        return rows[1]
+    end, panel.SetGamepadFocus)
 end
 
 -- Redraws the panel from your bags and list as they are now.
@@ -340,7 +347,7 @@ function ns.RefreshAuction()
     panel.note:SetShown(not auctionator)
     panel:SetHeight(y + (auctionator and 32 + 8 + 32 + 22 or 36))
     ns.UpdatePanelLook()
-    panel:Show()
+    panel:Show()    ns.RefreshGamepadPanel(panel)
 end
 
 -- What you've confirmed buying, until the server answers: { itemID, quantity }.
