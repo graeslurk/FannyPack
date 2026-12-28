@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.0
+
+New:
+- **The restock panels with a gamepad**: in the game's gamepad mode, the panels beside the vendor and the auction house are windows of their own. RT moves onto a panel and LT back, with the controller's icons under the window next in line. The D-pad moves between its lines and buttons, A presses them (a line skips or includes it, - and + change the amount) and B goes back to the game's window. The cursor starts on **Buy** at a vendor and on **Search for all** (with Auctionator) or the first item at the auction house, and the panel's border takes its main color while it's on. At a vendor, right at the edge of its items turns the page again
+
 ## 1.14.0
 
 New:
