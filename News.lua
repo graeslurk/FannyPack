@@ -13,6 +13,14 @@ local L = ns.L
 -- row or card) that gets a dot, and the one class it's for (see ForYourClass).
 ns.WHATS_NEW = {
     {
+        version = "1.14.0",
+        chat = L["choose the colors and corners of the restock panels"],
+        points = {
+            { text = L["Panel look, on the Look page: the restock panels at vendors and the auction house can take your class color, EllesmereUI's accent or a color you pick, on a dark, black or custom background, with square or rounded corners, and at the size you like."],
+                page = "look", setting = "panelLook" },
+        },
+    },
+    {
         version = "1.13.0",
         chat = L["restocking at vendors, and a restock list for the auction house"],
         points = {

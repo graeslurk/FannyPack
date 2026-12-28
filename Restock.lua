@@ -7,6 +7,7 @@ local _, ns = ...
 local L = ns.L
 
 local C, SetColor, Rounded, Text = ns.C, ns.SetColor, ns.Rounded, ns.Text
+local P = ns.PANEL -- the panels' own colours (see ns.UpdatePanelLook)
 
 local MOST, MOST_AMMO, MOST_LISTED = 200, 4000, 9999 -- the highest amounts to carry
 local LAST_BAG = NUM_BAG_SLOTS or 4 -- without the reagent bag, which takes no food or potions
@@ -587,6 +588,77 @@ local function Buy()
 end
 
 ------------------------------------------------------------------------
+-- The panels' look (Panel look, on the Look page)
+------------------------------------------------------------------------
+
+local lookParts = {} -- functions that repaint a piece of a panel in P's colours
+
+-- Runs fn now and each time the look changes.
+local function OnLook(fn)
+    lookParts[#lookParts + 1] = fn
+    fn()
+end
+ns.OnPanelLook = OnLook
+
+local function Fill(color, r, g, b, a)
+    color[1], color[2], color[3] = r, g, b
+    if a then color[4] = a end
+end
+
+local function MainColor(settings)
+    local choice = settings.panelColor
+    if choice == "class" then
+        local _, class = UnitClass("player")
+        local color = class and (C_ClassColor and C_ClassColor.GetClassColor(class) or RAID_CLASS_COLORS[class])
+        if color then return color.r, color.g, color.b end
+    elseif choice == "ellesmere" then
+        local get = EllesmereUI and EllesmereUI.GetAccentColor
+        local ok, r, g, b = false, nil, nil, nil
+        if get then ok, r, g, b = pcall(get) end
+        if ok and type(r) == "number" and type(g) == "number" and type(b) == "number" then return r, g, b end
+    elseif choice == "custom" and settings.panelCustomColor then
+        local custom = settings.panelCustomColor
+        return custom.r, custom.g, custom.b
+    end
+    return C.accent[1], C.accent[2], C.accent[3]
+end
+
+local function Background(settings)
+    local choice = settings.panelBackground
+    if choice == "black" then return 0, 0, 0 end
+    if choice == "custom" and settings.panelBackgroundColor then
+        local custom = settings.panelBackgroundColor
+        return custom.r, custom.g, custom.b
+    end
+    return C.bg[1], C.bg[2], C.bg[3]
+end
+
+-- Works out the panels' colours from the profile's settings and repaints
+-- them. Also each time a panel is shown, as EllesmereUI's accent may have
+-- changed.
+function ns.UpdatePanelLook()
+    local settings = ns.db
+    if not settings then return end
+    local r, g, b = MainColor(settings)
+    Fill(P.accent, r, g, b, 1)
+    Fill(P.accentHover, r + (1 - r) * 0.18, g + (1 - g) * 0.18, b + (1 - b) * 0.18, 1)
+    -- White text is hard to read on a light colour (a priest's white, a rogue's yellow).
+    local light = 0.299 * r + 0.587 * g + 0.114 * b > 0.65
+    Fill(P.onAccent, light and 0.06 or 1, light and 0.06 or 1, light and 0.07 or 1, 1)
+    local br, bg, bb = Background(settings)
+    Fill(P.bg, br, bg, bb, (settings.panelOpacity or 97) / 100)
+    for _, fn in ipairs(lookParts) do fn() end
+end
+
+-- The main button of a panel, in its colour.
+local function PanelButton(parent, label, width)
+    local button = ns.CreateButton(parent, label, width, "panel")
+    OnLook(button.Repaint)
+    return button
+end
+ns.CreatePanelButton = PanelButton
+
+------------------------------------------------------------------------
 -- The panel beside the vendor window
 ------------------------------------------------------------------------
 
@@ -637,7 +709,7 @@ local function CreateRow()
     row.tick = box:CreateTexture(nil, "OVERLAY")
     row.tick:SetPoint("CENTER")
     row.tick:SetSize(8, 8)
-    row.tick:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 1)
+    OnLook(function() row.tick:SetColorTexture(P.accent[1], P.accent[2], P.accent[3], 1) end)
 
     row.icon = row:CreateTexture(nil, "ARTWORK")
     row.icon:SetSize(22, 22)
@@ -683,7 +755,7 @@ local function CreateRow()
             GameTooltip:AddLine(L["Sold %d at a time"]:format(self.line.stack), 0.7, 0.7, 0.7, true)
         end
         GameTooltip:AddLine(skipped[self.line.itemID] and L["Click to include it"]
-            or L["Click to skip it this time"], C.accent[1], C.accent[2], C.accent[3], true)
+            or L["Click to skip it this time"], P.accent[1], P.accent[2], P.accent[3], true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function()
@@ -749,17 +821,20 @@ end
 ns.SIDE_PANEL_HEADER = HEADER_HEIGHT
 
 -- A panel beside one of the game's windows, with a title and an X. Also the
--- auction house's (Auction.lua).
-function ns.CreateSidePanel(name, parent, width, titleText, onClose)
+-- auction house's (Auction.lua). preview: the Panel look card's copy, which
+-- stays at its own size.
+function ns.CreateSidePanel(name, parent, width, titleText, onClose, preview)
     local frame = CreateFrame("Frame", name, parent, "BackdropTemplate")
     frame:SetWidth(width)
+    -- Square corners: a backdrop, as the game's windows have. Rounded: the
+    -- same rounded shape as the options' cards, drawn instead.
     frame:SetBackdrop({
         bgFile = "Interface\\Buttons\\WHITE8x8",
         edgeFile = "Interface\\Buttons\\WHITE8x8",
         edgeSize = 1,
     })
-    frame:SetBackdropColor(C.bg[1], C.bg[2], C.bg[3], C.bg[4])
-    frame:SetBackdropBorderColor(C.windowBorder[1], C.windowBorder[2], C.windowBorder[3], 1)
+    local roundBg = Rounded(frame, "BACKGROUND", P.bg)
+    local roundBorder = Rounded(frame, "BORDER", P.border, "rounded-border")
     frame:EnableMouse(true)
     frame:SetClampedToScreen(true)
 
@@ -785,13 +860,67 @@ function ns.CreateSidePanel(name, parent, width, titleText, onClose)
         onClose()
         frame:Hide()
     end)
+    frame.close = close
 
     local line = frame:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.45)
     line:SetHeight(1)
     line:SetPoint("TOPLEFT", 1, -HEADER_HEIGHT + 4)
     line:SetPoint("TOPRIGHT", -1, -HEADER_HEIGHT + 4)
+
+    OnLook(function()
+        -- (no rounded shape on a client without texture slicing)
+        local rounded = ns.db and ns.db.panelCorners == "rounded" and roundBg.SetTextureSliceMargins ~= nil
+        roundBg:SetShown(rounded)
+        roundBorder:SetShown(rounded)
+        if rounded then
+            frame:SetBackdropColor(0, 0, 0, 0)
+            frame:SetBackdropBorderColor(0, 0, 0, 0)
+            SetColor(roundBg, P.bg)
+            SetColor(roundBorder, P.border)
+        else
+            frame:SetBackdropColor(P.bg[1], P.bg[2], P.bg[3], P.bg[4])
+            frame:SetBackdropBorderColor(P.border[1], P.border[2], P.border[3], 1)
+        end
+        line:SetColorTexture(P.accent[1], P.accent[2], P.accent[3], 0.45)
+        if not preview then frame:SetScale((ns.db and ns.db.panelScale or 100) / 100) end
+    end)
     return frame
+end
+
+-- A small copy of the vendor panel for the Panel look card (UI.lua): the
+-- same frame and button, with one made-up line, following the settings.
+function ns.CreatePanelPreview(parent)
+    local width = 210
+    ns.UpdatePanelLook()
+    local preview = ns.CreateSidePanel(nil, parent, width, L["Restock"], function() end, true)
+    preview:EnableMouse(false)
+    preview.close:EnableMouse(false)
+
+    local box = CreateFrame("Frame", nil, preview)
+    box:SetSize(16, 16)
+    box:SetPoint("TOPLEFT", 14, -HEADER_HEIGHT - 13)
+    Rounded(box, "BACKGROUND", C.control)
+    Rounded(box, "BORDER", C.controlBorder, "rounded-border")
+    local tick = box:CreateTexture(nil, "OVERLAY")
+    tick:SetPoint("CENTER")
+    tick:SetSize(8, 8)
+    OnLook(function() tick:SetColorTexture(P.accent[1], P.accent[2], P.accent[3], 1) end)
+    local icon = preview:CreateTexture(nil, "ARTWORK")
+    icon:SetSize(22, 22)
+    icon:SetPoint("LEFT", box, "RIGHT", 8, 0)
+    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    icon:SetTexture("Interface\\Icons\\INV_Drink_07")
+    local name = Text(preview, 12, C.text)
+    name:SetPoint("TOPLEFT", icon, "TOPRIGHT", 10, 2)
+    name:SetText(L["Sweet Nectar"])
+    local result = Text(preview, 11, C.muted)
+    result:SetPoint("TOPLEFT", name, "BOTTOMLEFT", 0, -4)
+    result:SetText(L["Restock to %d out of %d"]:format(20, 20))
+
+    local buy = PanelButton(preview, L["Buy for %s"]:format(GetMoneyString(1200, true)), width - 24)
+    buy:SetPoint("BOTTOM", 0, 12)
+    preview:SetHeight(HEADER_HEIGHT + ROW_HEIGHT + FOOTER_HEIGHT)
+    return preview
 end
 
 local function CreatePanel()
@@ -803,7 +932,7 @@ local function CreatePanel()
     panel.note = Text(panel, 11, C.gold)
     panel.note:SetWidth(WIDTH - 28)
 
-    panel.buy = ns.CreateButton(panel, "", WIDTH - 24, "primary")
+    panel.buy = PanelButton(panel, "", WIDTH - 24)
     panel.buy:SetPoint("BOTTOM", 0, 12)
     panel.buy:SetScript("OnClick", Buy)
 end
@@ -862,6 +991,7 @@ function ns.RefreshRestock()
     panel.buy.label:SetText(total > 0 and L["Buy for %s"]:format(GetMoneyString(total, true)) or L["Nothing to buy"])
     panel:SetHeight(y + FOOTER_HEIGHT)
     Anchor()
+    ns.UpdatePanelLook()
     panel:Show()
 end
 

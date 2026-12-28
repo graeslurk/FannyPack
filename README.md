@@ -241,6 +241,10 @@ Type `/fannypack` (or click the minimap button) to open the options.
 - **Fade out of combat**: the bar disappears outside combat and comes back
   when you hover over it or a fight starts. A glowing reminder stays visible
 - Each **reminder** glow can be turned off on the Reminders page
+- **Panel look**: the restock panels at vendors and the auction house take
+  Fanny Pack's green, your class color, EllesmereUI's accent or a color you
+  pick, on a dark, black or custom background, with square or rounded
+  corners, at the size you like. A live copy of the panel shows each change
 
 **Profiles**
 - Keep a whole bar setup per role, say one for tanking and one for healing:
