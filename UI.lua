@@ -43,6 +43,17 @@ local C = {
     gold = { 0.94, 0.69, 0.24, 1 }, -- the logo's ring: the "new" dots
 }
 
+-- The restock panels' colours (Restock.lua, Auction.lua). Their own, since
+-- the Panel look settings change them while the panels are open: filled in
+-- by ns.UpdatePanelLook, and Fanny Pack's own look until then.
+local P = {
+    accent = { unpack(C.accent) },
+    accentHover = { unpack(C.accentHover) },
+    onAccent = { unpack(C.white) }, -- text on a filled button: dark on a light colour
+    bg = { unpack(C.bg) },
+    border = { unpack(C.windowBorder) },
+}
+
 local window
 local updaters = {} -- controls and texts refreshed by RefreshWindow
 
@@ -95,6 +106,7 @@ local function Text(parent, size, color, layer)
 end
 
 ns.C, ns.SetColor, ns.Rounded, ns.Text = C, SetColor, Rounded, Text
+ns.PANEL = P
 
 local function PlayToggleSound(on)
     if SOUNDKIT then
@@ -254,6 +266,7 @@ end
 local BUTTON_STYLES = {
     primary = { C.accent, C.accentHover, C.white },
     danger = { C.danger, C.dangerHover, C.white },
+    panel = { P.accent, P.accentHover, P.onAccent }, -- the restock panels' main button, in their colour
 }
 
 local function CreateButton(parent, label, width, style)
@@ -292,6 +305,7 @@ local function CreateButton(parent, label, width, style)
     button:HookScript("OnLeave", function() hovered = false; paint() end)
     button:SetMotionScriptsWhileDisabled(true)
     paint()
+    button.Repaint = paint -- after its style's colours change (the panels' look)
     return button
 end
 
@@ -1190,7 +1204,7 @@ end
 
 -- How the buttons look.
 local function CreateLookCard(parent)
-    local card = CreateCard(parent, L["Look"], CARD_WIDTH)
+    local card = CreateCard(parent, L["Bar look"], CARD_WIDTH)
     local shape, border
     local shapeDesc = AddRow(card, L["Shape"], L["The shape of the buttons."],
         function(p)
@@ -1236,6 +1250,141 @@ local function CreateLookCard(parent)
             return CreateToggle(p, function() return ns.db.fadeOutOfCombat end, ns.SetFadeOutOfCombat)
         end)
     LayoutCard(card)
+    return card
+end
+
+-- A square of colour; a click opens the game's colour picker on it. get()
+-- returns r, g, b; set(r, g, b) runs as the colour changes in the picker,
+-- and with the old colour again on Cancel.
+local function CreateSwatch(parent, get, set)
+    local swatch = CreateFrame("Button", nil, parent)
+    swatch:SetSize(28, 28)
+    local bg = Rounded(swatch, "BACKGROUND", C.control)
+    Rounded(swatch, "BORDER", C.controlBorder, "rounded-border")
+    local color = swatch:CreateTexture(nil, "ARTWORK")
+    color:SetPoint("TOPLEFT", 6, -6)
+    color:SetPoint("BOTTOMRIGHT", -6, 6)
+    color:SetColorTexture(1, 1, 1, 1)
+
+    function swatch:Update()
+        local r, g, b = get()
+        color:SetVertexColor(r, g, b)
+    end
+    swatch:SetScript("OnClick", function(self)
+        local r, g, b = get()
+        ColorPickerFrame:SetupColorPickerAndShow({
+            r = r, g = g, b = b,
+            swatchFunc = function()
+                set(ColorPickerFrame:GetColorRGB())
+                self:Update()
+            end,
+            cancelFunc = function(previous)
+                set(previous.r, previous.g, previous.b)
+                self:Update()
+            end,
+        })
+    end)
+    swatch:SetScript("OnEnter", function(self)
+        SetColor(bg, C.controlHover)
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetText(L["Pick a color"], 1, 1, 1)
+        GameTooltip:Show()
+    end)
+    swatch:SetScript("OnLeave", function()
+        SetColor(bg, C.control)
+        GameTooltip_Hide()
+    end)
+    swatch:Update()
+    updaters[#updaters + 1] = function() swatch:Update() end
+    return swatch
+end
+
+-- Choices for one of the panels' colours, with a swatch for the custom one
+-- after them. key: the profile setting with the choice; colorKey: the one
+-- with the custom colour ({ r, g, b }, unset until picked); fallback: the
+-- colour the swatch starts from until then. Picking a colour chooses Custom.
+local function CreateColorChoice(parent, choices, key, colorKey, fallback)
+    local holder = CreateFrame("Frame", nil, parent)
+    local segmented
+    local swatch = CreateSwatch(holder,
+        function()
+            local custom = ns.db[colorKey]
+            if custom then return custom.r, custom.g, custom.b end
+            return fallback[1], fallback[2], fallback[3]
+        end,
+        function(r, g, b)
+            ns.db[colorKey] = { r = r, g = g, b = b }
+            ns.SetPanelLook(key, "custom")
+            segmented:Update()
+        end)
+    segmented = CreateSegmented(holder, choices, function() return ns.db[key] end,
+        function(value)
+            ns.SetPanelLook(key, value)
+            -- Custom with no colour picked yet: pick one now.
+            if value == "custom" and not ns.db[colorKey] then swatch:Click() end
+        end, 84)
+    segmented:SetPoint("LEFT")
+    swatch:SetPoint("LEFT", segmented, "RIGHT", 10, 0)
+    holder:SetSize(segmented:GetWidth() + 10 + swatch:GetWidth(), 28)
+    return holder
+end
+
+-- How the restock panels beside the vendor and the auction house look, with
+-- a live copy of one (ns.CreatePanelPreview, Restock.lua). Part of the
+-- profile, like the bar's look.
+local function CreatePanelLookCard(parent)
+    local card = CreateCard(parent, L["Panel look"], CARD_WIDTH)
+    NewsCardDot(card, "panelLook")
+    local preview = ns.CreatePanelPreview(card)
+    preview:SetPoint("TOPRIGHT", -20, -16)
+    local intro = Text(card, 12, C.muted)
+    intro:SetPoint("TOPLEFT", 20, -48)
+    intro:SetText(L["The restock panels beside the vendor and the auction house."])
+
+    local mainChoices = {
+        { value = "fannypack", label = L["Fanny Pack"] },
+        { value = "class", label = L["Class"] },
+    }
+    local ellesmere = EllesmereUI and EllesmereUI.GetAccentColor
+    if ellesmere then mainChoices[#mainChoices + 1] = { value = "ellesmere", label = "EllesmereUI" } end
+    mainChoices[#mainChoices + 1] = { value = "custom", label = L["Custom"] }
+    AddRow(card, L["Main color"], ellesmere
+        and L["The line under the title, the ticks and the main button. EllesmereUI: the accent color you picked there."]
+        or L["The line under the title, the ticks and the main button."],
+        function(p) return CreateColorChoice(p, mainChoices, "panelColor", "panelCustomColor", C.accent) end, true)
+    AddRow(card, L["Background"], L["Behind the panel's list."],
+        function(p)
+            return CreateColorChoice(p, {
+                { value = "dark", label = L["Dark"] },
+                { value = "black", label = L["Black"] },
+                { value = "custom", label = L["Custom"] },
+            }, "panelBackground", "panelBackgroundColor", C.bg)
+        end, true)
+    AddRow(card, L["Background opacity"], L["How solid the background is, in percent. At 0 only the panel's border and list show."],
+        function(p)
+            return CreateSlider(p, 0, 100, function() return ns.db.panelOpacity end,
+                function(value) ns.SetPanelLook("panelOpacity", math.floor(value + 0.5)) end, 140)
+        end)
+    AddRow(card, L["Corners"], L["Square like the game's windows, or rounded like these options."],
+        function(p)
+            return CreateSegmented(p, {
+                { value = "square", label = L["Square"] },
+                { value = "rounded", label = L["Rounded"] },
+            }, function() return ns.db.panelCorners end, function(value) ns.SetPanelLook("panelCorners", value) end, 76)
+        end)
+    AddRow(card, L["Size"], L["How big the panels are, text and all, in percent. The copy above stays as it is."],
+        function(p)
+            return CreateSlider(p, 50, 150, function() return ns.db.panelScale end,
+                function(value) ns.SetPanelLook("panelScale", math.floor(value + 0.5)) end, 140)
+        end)
+
+    -- The rows start under the preview, which sits beside the title and the intro.
+    function card:Relayout(width)
+        self:SetWidth(width)
+        intro:SetWidth(width - 40 - preview:GetWidth() - 20)
+        LayoutCard(self, math.min(-48 - intro:GetStringHeight() - 20, -16 - preview:GetHeight() - 20))
+    end
+    card:Relayout(CARD_WIDTH)
     return card
 end
 
@@ -2834,8 +2983,8 @@ local PAGES = {
         cards = { CreateUsingItemsCard, CreateMacrosCard, CreateHiddenCard } },
     { key = "bar", title = L["Bar"], subtitle = L["Position & layout"], icon = "icon-sort",
         cards = { CreateBarCard } },
-    { key = "look", title = L["Look"], subtitle = L["Shape, size & fading"], icon = "icon-look",
-        cards = { CreateLookCard } },
+    { key = "look", title = L["Look"], subtitle = L["Bar & restock panels"], icon = "icon-look",
+        cards = { CreateLookCard, CreatePanelLookCard } },
     { key = "reminders", title = L["Reminders"], subtitle = L["Glows & low stock"], icon = "icon-clock",
         cards = { CreateGlowLookCard, CreateRemindersCard, CreateScrollOrderCard, CreateLowStockCard } },
     { key = "restock", title = L["Restock"], subtitle = L["Vendors & auction house"], icon = "icon-bag",

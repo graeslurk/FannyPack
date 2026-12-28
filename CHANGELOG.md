@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.14.0
+
+New:
+- **Panel look**: a new card on the **Look** page sets how the restock panels beside the vendor and the auction house look, so they match the rest of your UI. Pick the main color (Fanny Pack's green, your class color, EllesmereUI's accent color or a color of your own), the background (dark, black or your own color) and how solid it is, square or rounded corners, and the size of the panels, text and all. A small copy of the panel on the card shows each change as you make it. It's part of your profile, like the bar's look
+- The Look page's first card is now called **Bar look**
+
 ## 1.13.1
 
 Fixed:

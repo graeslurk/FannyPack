@@ -292,6 +292,12 @@ local PROFILE_DEFAULTS = {
     glowStyle = "soft", -- the reminder glow: soft (a halo), border, both, or proc (the action bars' sparkle)
     glowStrength = 100, -- how strongly it shows, in percent (50 to 200)
     glowPulse = true, -- false: a steady glow
+    -- The restock panels' look (Panel look on the Look page; Restock.lua):
+    panelColor = "fannypack", -- main colour: fannypack, class, ellesmere (EllesmereUI's accent) or custom
+    panelBackground = "dark", -- dark, black or custom
+    panelOpacity = 97, -- the background, in percent (0 to 100)
+    panelCorners = "square", -- square or rounded
+    panelScale = 100, -- their size, text and all, in percent (50 to 150)
     preferLow = {}, -- [button key] = true: pick the lowest-level item and smallest stack first
     fadeOutOfCombat = false, -- hide the bar out of combat until you hover over it
     useOnTarget = false, -- bandages and scrolls go on a friendly target instead of always on you
@@ -320,6 +326,8 @@ local PROFILE_DEFAULTS = {
 --     ns.WeaponPreference)
 --   scrollOrder = the scroll stats (see ns.SCROLL_STATS) in the order the
 --     scroll button uses them; unset: your class's (see ns.ScrollOrder)
+--   panelCustomColor, panelBackgroundColor = { r, g, b }: the restock
+--     panels' custom colours, once picked
 --   wellFedMinutes, elixirMinutes, scrollMinutes, otherBuffMinutes, familiarMinutes, weaponMinutes = how long
 --     before each runs out its reminder glows silver (0: never); see
 --     ns.RUNNING_OUT
@@ -1373,6 +1381,12 @@ function ns.SetShowsInCombat(key, value)
     ns.UpdateBar()
 end
 
+-- One of the restock panels' look settings (see PROFILE_DEFAULTS).
+function ns.SetPanelLook(key, value)
+    db[key] = value
+    if ns.UpdatePanelLook then ns.UpdatePanelLook() end
+end
+
 function ns.SetShape(shape)
     db.shape = shape
     ns.UpdateBar()
@@ -1979,6 +1993,7 @@ local function ProfileChanged()
     end
     ns.Scan() -- hidden items and the scroll order are the profile's
     ns.UpdateBar()
+    if ns.UpdatePanelLook then ns.UpdatePanelLook() end
     if ns.RefreshWindow then ns.RefreshWindow() end
     if ns.RefreshMinimapButton then ns.RefreshMinimapButton() end
 end

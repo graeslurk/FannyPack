@@ -7,6 +7,7 @@ local _, ns = ...
 local L = ns.L
 
 local C, Rounded, Text = ns.C, ns.Rounded, ns.Text
+local P = ns.PANEL -- the panels' own colours (Restock.lua, ns.UpdatePanelLook)
 local GetItemCount = C_Item.GetItemCount or GetItemCount
 
 ------------------------------------------------------------------------
@@ -229,7 +230,7 @@ local function CreateRow()
     row.check:SetTexture("Interface\\AddOns\\FannyPack\\Media\\icon-check")
     row.check:SetSize(18, 18)
     row.check:SetPoint("RIGHT", -8, 0)
-    ns.SetColor(row.check, C.accent)
+    ns.OnPanelLook(function() ns.SetColor(row.check, P.accent) end)
     row.name = Text(row, 12, C.text)
     row.name:SetWidth(TEXT_WIDTH)
     row.have = Text(row, 11, C.muted)
@@ -241,7 +242,7 @@ local function CreateRow()
         hover:Show()
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetItemByID(self.item.itemID)
-        GameTooltip:AddLine(L["Click to search for it."], C.accent[1], C.accent[2], C.accent[3], true)
+        GameTooltip:AddLine(L["Click to search for it."], P.accent[1], P.accent[2], P.accent[3], true)
         GameTooltip:Show()
     end)
     row:SetScript("OnLeave", function()
@@ -283,7 +284,7 @@ local function CreatePanel()
     end)
     panel.rows = rows
     panel:SetPoint("TOPLEFT", AuctionHouseFrame, "TOPRIGHT", 6, 0)
-    panel.search = ns.CreateButton(panel, L["Search for all"], WIDTH - 24, "primary")
+    panel.search = ns.CreatePanelButton(panel, L["Search for all"], WIDTH - 24)
     panel.search:SetScript("OnClick", function() Search((ns.MissingItems())) end)
     panel.save = ns.CreateButton(panel, L["Save as shopping list"], WIDTH - 24)
     panel.save:SetScript("OnClick", function() SaveShoppingList((ns.MissingItems())) end)
@@ -338,6 +339,7 @@ function ns.RefreshAuction()
     panel.save:SetShown(auctionator)
     panel.note:SetShown(not auctionator)
     panel:SetHeight(y + (auctionator and 32 + 8 + 32 + 22 or 36))
+    ns.UpdatePanelLook()
     panel:Show()
 end
 
