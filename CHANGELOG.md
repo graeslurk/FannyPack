@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.15.1
+
+Fixed:
+- **Shift-click on the weapon stone or oil button** puts it on your off-hand weapon. It did nothing before
+- The click hints in the bar buttons' tooltips are in Fanny Pack's green instead of grey, so they're easier to see under an item's tooltip
+
 ## 1.15.0
 
 New:

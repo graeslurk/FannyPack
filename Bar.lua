@@ -1223,7 +1223,7 @@ local function ShowButtonTooltip(self)
             GameTooltip:AddLine(L["None in your bags."], C.muted[1], C.muted[2], C.muted[3])
         end
         GameTooltip:AddLine(L["Click to show all of it in a row, then click one to use it. Right-click to hide some of it."],
-            0.6, 0.6, 0.6, true)
+            C.accent[1], C.accent[2], C.accent[3], true)
         GameTooltip:Show()
         return
     elseif self.kind.combo then
@@ -1236,7 +1236,7 @@ local function ShowButtonTooltip(self)
             GameTooltip:AddLine(L["None in your bags."], C.muted[1], C.muted[2], C.muted[3])
         end
         GameTooltip:AddLine(L["Eats and drinks in one click, with the items of your Food and Drink buttons."],
-            0.6, 0.6, 0.6, true)
+            C.accent[1], C.accent[2], C.accent[3], true)
         GameTooltip:Show()
         return
     elseif self.kind.key == "pet" then
@@ -1259,12 +1259,12 @@ local function ShowButtonTooltip(self)
             local name = self.itemID and C_Item.GetItemInfo(self.itemID)
             if name then
                 GameTooltip:AddDoubleLine(name, GetItemCount(self.itemID), 1, 0.82, 0, 1, 1, 1)
-                GameTooltip:AddLine(L["Click to feed it to your pet. Not in combat."], 0.6, 0.6, 0.6, true)
+                GameTooltip:AddLine(L["Click to feed it to your pet. Not in combat."], C.accent[1], C.accent[2], C.accent[3], true)
             else
                 GameTooltip:AddLine(L["No food your pet eats in your bags."], C.muted[1], C.muted[2], C.muted[3], true)
             end
         end
-        GameTooltip:AddLine(L["Right-click to choose another food, or hide one."], 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["Right-click to choose another food, or hide one."], C.accent[1], C.accent[2], C.accent[3], true)
         GameTooltip:Show()
         return
     elseif self.itemID and GetItemCount(self.itemID) > 0 then
@@ -1276,22 +1276,22 @@ local function ShowButtonTooltip(self)
     if self.kind.cure then
         local what = { Poison = L["a poison"], Disease = L["a disease"], Bleed = L["a bleed"] }
         GameTooltip:AddLine(L["Out of combat, only used while you have %s on you. Shift-click to use it anyway."]
-            :format(what[self.kind.cure]), 0.6, 0.6, 0.6, true)
+            :format(what[self.kind.cure]), C.accent[1], C.accent[2], C.accent[3], true)
     end
     if self.kind.self then
         GameTooltip:AddLine(ns.db.useOnTarget and L["Goes on your friendly target, or on you."]
-            or L["Always goes on you."], 0.6, 0.6, 0.6, true)
+            or L["Always goes on you."], C.accent[1], C.accent[2], C.accent[3], true)
     elseif self.kind.shiftSlot then
         GameTooltip:AddLine(L["Click to put it on your main hand weapon, Shift-click for your off-hand."],
-            0.6, 0.6, 0.6, true)
+            C.accent[1], C.accent[2], C.accent[3], true)
     elseif self.kind.slot == 16 then
-        GameTooltip:AddLine(L["Click to put it on your main hand weapon."], 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["Click to put it on your main hand weapon."], C.accent[1], C.accent[2], C.accent[3], true)
     elseif self.kind.slot == 17 then
-        GameTooltip:AddLine(L["Click to put it on your off-hand weapon."], 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["Click to put it on your off-hand weapon."], C.accent[1], C.accent[2], C.accent[3], true)
     end
-    GameTooltip:AddLine(L["Right-click to choose another item, or hide one."], 0.6, 0.6, 0.6, true)
+    GameTooltip:AddLine(L["Right-click to choose another item, or hide one."], C.accent[1], C.accent[2], C.accent[3], true)
     if self.kind.custom then
-        GameTooltip:AddLine(L["Your own button: drop an item from your bags on it to add it."], 0.6, 0.6, 0.6, true)
+        GameTooltip:AddLine(L["Your own button: drop an item from your bags on it to add it."], C.accent[1], C.accent[2], C.accent[3], true)
     end
     GameTooltip:Show()
 end
@@ -1482,6 +1482,9 @@ local function SecureUpdate()
                 -- The off-hand may want another stone (a sword and a mace).
                 local off = ns.OffHandItemFor(key)
                 local offUse = off and "/use item:" .. off.itemID .. "\n/use "
+                -- "type1" is only for a click with no modifier held, so a
+                -- Shift-click needs a type of its own.
+                button:SetAttribute("shift-type1", "macro")
                 button:SetAttribute("shift-macrotext1", offUse and offUse .. kind.shiftSlot or nil)
             end
         elseif kind.combo then
