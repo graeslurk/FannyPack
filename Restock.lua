@@ -1,5 +1,5 @@
 -- Restocking at vendors: buttons and class reagents can have an amount to
--- carry ("Restock to", on the Restock page). At a vendor that sells
+-- carry ("Amount to carry", on the Restock page). At a vendor that sells
 -- something you're short on, a panel beside the vendor window lists what it
 -- would buy and what that costs. Nothing is bought until you click.
 
@@ -80,6 +80,14 @@ local REAGENTS = {
     },
 }
 
+-- Every reagent item of every class, for remembering vendor prices.
+local REAGENT_ITEMS = {}
+for _, reagents in pairs(REAGENTS) do
+    for _, reagent in ipairs(reagents) do
+        for _, rank in ipairs(reagent.ranks) do REAGENT_ITEMS[rank[1]] = true end
+    end
+end
+
 local function IsKnown(spellID)
     local Check = IsPlayerSpell or (C_SpellBook and C_SpellBook.IsSpellKnown)
     return Check ~= nil and Check(spellID) or false
@@ -97,8 +105,9 @@ local function ReagentItem(reagent)
     end
 end
 
--- Hunters restock ammo instead: arrows or bullets, whichever their ranged
--- weapon takes. Both share one amount, saved as "ammo".
+-- Ammo: arrows or bullets, whichever your ranged weapon takes. Both share
+-- one amount, saved as "ammo". Hunters, warriors and rogues can shoot bows,
+-- crossbows and guns; with a thrown weapon or none there's nothing to buy.
 local PROJECTILE = Enum.ItemClass and Enum.ItemClass.Projectile or 6
 local WEAPON = Enum.ItemClass and Enum.ItemClass.Weapon or 2
 local ARROW, BULLET = 2, 3 -- projectile subclasses
@@ -110,8 +119,10 @@ local AMMO_LOOKS = {
     [BULLET] = { name = L["Bullets"], item = 2516 }, -- Light Shot
 }
 
+local AMMO_CLASSES = { HUNTER = true, WARRIOR = true, ROGUE = true }
+
 function ns.UsesAmmo()
-    return select(2, UnitClass("player")) == "HUNTER"
+    return AMMO_CLASSES[select(2, UnitClass("player"))] == true
 end
 
 -- ARROW or BULLET, or nil without a ranged weapon that takes either.
@@ -158,6 +169,59 @@ local function AmmoCarried(ammoType, entry)
         end
     end
     return total
+end
+
+-- How much ammo of a type at least as good as an entry is in the mail,
+-- bought at the auction house (ns.InMail).
+local function AmmoInMail(ammoType, entry)
+    local total = 0
+    for itemID in pairs(ns.charDB.inMail or {}) do
+        local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(itemID)
+        if classID == PROJECTILE and subClassID == ammoType
+            and (select(4, C_Item.GetItemInfo(itemID)) or 0) >= entry.itemLevel then
+            total = total + ns.InMail(itemID)
+        end
+    end
+    return total
+end
+
+-- The best ammo seen at a vendor, per type, so the auction house knows what
+-- to look for: charDB.ammoSeen[ARROW or BULLET] = { itemID, itemLevel }.
+local function SeeAmmo(ammoType, entry)
+    ns.charDB.ammoSeen = ns.charDB.ammoSeen or {}
+    local seen = ns.charDB.ammoSeen[ammoType]
+    if not seen or entry.itemLevel >= seen.itemLevel then
+        ns.charDB.ammoSeen[ammoType] = { itemID = entry.itemID, itemLevel = entry.itemLevel }
+    end
+end
+
+-- The ammo to look for at the auction house: the best you can use of what
+-- you carry and what a vendor last offered you. nil without either; also
+-- returns true while the game is still loading some of it.
+local function AuctionAmmo(ammoType)
+    if not ammoType then return nil end
+    local best, loading
+    local function Consider(itemID)
+        local name, _, quality, itemLevel, minLevel, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
+        if not name then
+            C_Item.RequestLoadItemDataByID(itemID)
+            loading = true
+        elseif (minLevel or 0) <= UnitLevel("player") and (not best or itemLevel > best.itemLevel) then
+            best = { itemID = itemID, name = name, quality = quality, icon = icon, itemLevel = itemLevel }
+        end
+    end
+    local seen = ns.charDB.ammoSeen and ns.charDB.ammoSeen[ammoType]
+    if seen then Consider(seen.itemID) end
+    for bag = 0, LAST_BAG do
+        for slot = 1, C_Container.GetContainerNumSlots(bag) do
+            local info = C_Container.GetContainerItemInfo(bag, slot)
+            if info then
+                local _, _, _, _, _, classID, subClassID = C_Item.GetItemInfoInstant(info.itemID)
+                if classID == PROJECTILE and subClassID == ammoType then Consider(info.itemID) end
+            end
+        end
+    end
+    return best, loading
 end
 
 -- The ammo row for the options: { key, name, icon, step }.
@@ -225,6 +289,18 @@ function ns.SetRestockOn(group, value)
     ns.RefreshWindow() -- dims the amounts
 end
 
+-- Reagents and ammo can be on the auction house panel too ("At the auction
+-- house too" on their cards), as long as their card is on.
+function ns.RestockAtAuction(group)
+    if group == "reagents" and not ns.HasReagents() or group == "ammo" and not ns.UsesAmmo() then return false end
+    return ns.RestockOn(group) and ns.db.restockAuction[group] == true
+end
+
+function ns.SetRestockAtAuction(group, value)
+    ns.db.restockAuction[group] = value and true or nil
+    AmountsChanged()
+end
+
 -- Your own list of anything else to keep stocked, for this character only,
 -- in the order you added them: { itemID, amount }. Vendors that sell one
 -- offer it, and the auction house lists what you're short on (Auction.lua).
@@ -282,6 +358,20 @@ end
 local OUTGROWN_LEVELS = 15
 local OUTGROWS = { food = true, drink = true }
 
+-- What vendors last asked for one of an item, in copper, shared by all
+-- your characters: account.vendorPrices[itemID]. Only reagents, ammo and
+-- what's on your list, the things the auction house panel shows.
+local function RememberPrice(itemID, price, stack)
+    local classID = select(6, C_Item.GetItemInfoInstant(itemID))
+    if not (REAGENT_ITEMS[itemID] or classID == PROJECTILE or Listed(itemID)) then return end
+    ns.account.vendorPrices = ns.account.vendorPrices or {}
+    ns.account.vendorPrices[itemID] = price / stack
+end
+
+function ns.VendorPrice(itemID)
+    return ns.account.vendorPrices and ns.account.vendorPrices[itemID]
+end
+
 -- What the vendor sells for plain gold: [itemID] = { index, itemID, price,
 -- stack, available, usable }, and the item IDs in the vendor's order.
 -- price: for a bundle of stack items. available: nil if there's no limit.
@@ -304,6 +394,7 @@ local function VendorGoods()
                 good.available = math.max(1, math.floor(info.numAvailable / good.stack)) * good.stack
             end
             itemIDs[#itemIDs + 1] = itemID
+            RememberPrice(itemID, info.price, goods[itemID].stack)
         end
     end
     return goods, itemIDs
@@ -419,12 +510,16 @@ function ns.RestockLines()
         end
     end
     for _, reagent in ipairs(ns.RestockOn("reagents") and ns.Reagents() or {}) do
-        AddItem(reagent.key, reagent.itemID, ns.RestockTo(reagent.key), GetItemCount(reagent.itemID))
+        AddItem(reagent.key, reagent.itemID, ns.RestockTo(reagent.key),
+            GetItemCount(reagent.itemID) + ns.InMail(reagent.itemID))
     end
     local ammo, ammoType = ns.UsesAmmo() and ns.RestockOn("ammo") and ns.RestockTo("ammo") or 0, AmmoType()
     if ammo > 0 and ammoType then
         local entry, ammoLoading = AmmoToBuy(ammoType, goods, itemIDs)
-        if entry then Add("ammo", entry, ammo, AmmoCarried(ammoType, entry)) end
+        if entry then
+            SeeAmmo(ammoType, entry)
+            Add("ammo", entry, ammo, AmmoCarried(ammoType, entry) + AmmoInMail(ammoType, entry))
+        end
         loading = loading or ammoLoading or false
     end
     for _, item in ipairs(ns.RestockOn("list") and ns.RestockList() or {}) do
@@ -432,6 +527,42 @@ function ns.RestockLines()
     end
     for _, line in ipairs(lines) do line.wanted = adjusted[line.itemID] or line.wanted end
     return lines, loading
+end
+
+-- What the auction house panel can offer (Auction.lua): your reagents and
+-- ammo when they're on there too, then your own list. Each: { itemID,
+-- amount, carried, mail }; an item on two of them shows once, at the larger
+-- amount. Also returns true while the game is still loading some of it.
+function ns.AuctionWants()
+    local wants, byItem, loading = {}, {}, false
+    local function Want(itemID, amount, carried, mail)
+        if amount <= 0 then return end
+        local want = byItem[itemID]
+        if want then
+            want.amount = math.max(want.amount, amount)
+            return
+        end
+        want = { itemID = itemID, amount = amount, carried = carried, mail = mail }
+        byItem[itemID] = want
+        wants[#wants + 1] = want
+    end
+    if ns.RestockAtAuction("reagents") then
+        for _, reagent in ipairs(ns.Reagents()) do
+            Want(reagent.itemID, ns.RestockTo(reagent.key), GetItemCount(reagent.itemID), ns.InMail(reagent.itemID))
+        end
+    end
+    if ns.RestockAtAuction("ammo") then
+        local ammoType = AmmoType()
+        local entry, ammoLoading = AuctionAmmo(ammoType)
+        loading = ammoLoading or false
+        if entry then
+            Want(entry.itemID, ns.RestockTo("ammo"), AmmoCarried(ammoType, entry), AmmoInMail(ammoType, entry))
+        end
+    end
+    for _, item in ipairs(ns.RestockOn("list") and ns.RestockList() or {}) do
+        Want(item.itemID, item.amount, GetItemCount(item.itemID), ns.InMail(item.itemID))
+    end
+    return wants, loading
 end
 
 -- Free slots in the bags that take any item, the room left in the stacks

@@ -1,5 +1,6 @@
--- Your restock list at the auction house: a panel beside it with what you're
--- short on (see ns.RestockList). With Auctionator it searches for all of it
+-- Restocking at the auction house: a panel beside it with what you're short
+-- on from your restock list, and from your class reagents and ammo when
+-- they're on here too (see ns.AuctionWants). With Auctionator it searches for all of it
 -- at once, or saves it as a shopping list; without, a click searches for
 -- one item. Buying is left to Auctionator or the game's own windows.
 
@@ -55,36 +56,36 @@ end
 -- What you're short on
 ------------------------------------------------------------------------
 
--- How many of an item on your list to buy (0: none), how many you carry
--- and how many are in the mail.
-local function Missing(item)
-    local carried, mail = GetItemCount(item.itemID), ns.InMail(item.itemID)
-    return math.max(0, item.amount - carried - mail), carried, mail
+-- How many of something you want to buy (0: none); see ns.AuctionWants.
+local function Missing(want)
+    return math.max(0, want.amount - want.carried - want.mail)
 end
 
--- The same by item ID; nil if it's not on your list, or that's off.
+-- The same by item ID; nil if the panel doesn't offer it.
 local function MissingOf(itemID)
-    for _, item in ipairs(ns.RestockOn("list") and ns.RestockList() or {}) do
-        if item.itemID == itemID then return (Missing(item)) end
+    for _, want in ipairs((ns.AuctionWants())) do
+        if want.itemID == itemID then return Missing(want) end
     end
 end
 
--- The items on your list you have too few of, in its order: { itemID, name,
--- icon, quality, amount, carried, bank, mail, missing }. withBought: also
--- those with enough in the mail, which are missing 0. Nothing while the list
--- is off. Also returns true while the game is still loading some of them.
+-- What you have too few of, reagents and ammo first, then your list in its
+-- order: { itemID, name, icon, quality, amount, carried, bank, mail,
+-- missing, vendorPrice }. withBought: also those with enough in the mail,
+-- which are missing 0. Also returns true while the game is still loading
+-- some of them.
 function ns.MissingItems(withBought)
-    local list, loading = {}, false
-    for _, item in ipairs(ns.RestockOn("list") and ns.RestockList() or {}) do
-        local itemID = item.itemID
-        local missing, carried, mail = Missing(item)
+    local wants, loading = ns.AuctionWants()
+    local list = {}
+    for _, want in ipairs(wants) do
+        local itemID = want.itemID
+        local missing, carried, mail = Missing(want), want.carried, want.mail
         if missing > 0 or withBought and mail > 0 then
             local name, _, quality, _, _, _, _, _, _, icon = C_Item.GetItemInfo(itemID)
             if name then
                 list[#list + 1] = {
-                    itemID = itemID, name = name, icon = icon, quality = quality, amount = item.amount,
-                    carried = carried, bank = math.max(0, GetItemCount(itemID, true) - carried), mail = mail,
-                    missing = missing,
+                    itemID = itemID, name = name, icon = icon, quality = quality, amount = want.amount,
+                    carried = carried, bank = math.max(0, GetItemCount(itemID, true) - GetItemCount(itemID)),
+                    mail = mail, missing = missing, vendorPrice = ns.VendorPrice(itemID),
                 }
             else
                 C_Item.RequestLoadItemDataByID(itemID)
@@ -236,6 +237,9 @@ local function CreateRow()
     row.have = Text(row, 11, C.muted)
     row.have:SetWidth(TEXT_WIDTH)
     row.have:SetPoint("TOPLEFT", row.name, "BOTTOMLEFT", 0, -4)
+    row.vendor = Text(row, 11, C.muted) -- what a vendor last asked, to compare
+    row.vendor:SetWidth(TEXT_WIDTH)
+    row.vendor:SetPoint("TOPLEFT", row.have, "BOTTOMLEFT", 0, -2)
 
     row:SetScript("OnClick", function(self) Search({ self.item }) end)
     row:SetScript("OnEnter", function(self)
@@ -269,8 +273,12 @@ local function UpdateRow(row, item)
     if item.mail > 0 then have = have .. ", " .. L["%d in the mail"]:format(item.mail) end
     if item.bank > 0 then have = have .. ", " .. L["%d in the bank"]:format(item.bank) end
     row.have:SetText(have)
+    local price = item.vendorPrice and math.floor(item.vendorPrice + 0.5)
+    row.vendor:SetText(price and price > 0 and L["At a vendor: %s each"]:format(GetMoneyString(price, true)) or "")
+    row.vendor:SetShown(price ~= nil and price > 0)
 
     local textHeight = row.name:GetStringHeight() + 4 + row.have:GetStringHeight()
+    if row.vendor:IsShown() then textHeight = textHeight + 2 + row.vendor:GetStringHeight() end
     local height = math.max(ROW_HEIGHT, textHeight + 14)
     row:SetHeight(height)
     row.name:ClearAllPoints()
@@ -279,7 +287,7 @@ local function UpdateRow(row, item)
 end
 
 local function CreatePanel()
-    panel = ns.CreateSidePanel("FannyPackAuctionPanel", AuctionHouseFrame, WIDTH, L["Restock list"], function()
+    panel = ns.CreateSidePanel("FannyPackAuctionPanel", AuctionHouseFrame, WIDTH, L["Restock"], function()
         dismissed = true
     end)
     panel.rows = rows

@@ -10,8 +10,19 @@ local L = ns.L
 -- Newest first. version: the release; chat: what the chat line says is
 -- new; points: the card's lines, each with the options page it's on and,
 -- optionally, the setting (a key UI.lua's NewsDot or NewsCardDot gives its
--- row or card) that gets a dot, and the one class it's for (see ForYourClass).
+-- row or card) that gets a dot, and the class it's for, or a set of classes
+-- ([class] = true; see ForYourClass).
 ns.WHATS_NEW = {
+    {
+        version = "1.16.0",
+        chat = L["class reagents and ammo at the auction house"],
+        points = {
+            { text = L["Show at the auction house: class reagents and ammo you're short on can be on the auction house panel, with what a vendor last asked for them."],
+                page = "restock", setting = "restockAuction" },
+            { text = L["Ammo for warriors and rogues too: restock arrows or bullets for your bow, crossbow or gun."],
+                page = "restock", setting = "ammo", class = { WARRIOR = true, ROGUE = true } },
+        },
+    },
     {
         version = "1.15.0",
         chat = L["the restock panels work with a gamepad"],
@@ -164,7 +175,10 @@ local function ForYourClass()
     for _, entry in ipairs(ns.WHATS_NEW) do
         local points = {}
         for _, point in ipairs(entry.points) do
-            if not point.class or point.class == class then points[#points + 1] = point end
+            local for_ = point.class
+            if not for_ or for_ == class or type(for_) == "table" and for_[class] then
+                points[#points + 1] = point
+            end
         end
         if #points > 0 then
             entry.points = points
