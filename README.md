@@ -177,16 +177,20 @@ until you set an amount, and each part has its own switch.
   can use, or the one you picked. Your custom buttons can be restocked too
 - **Class reagents**: what your spells use up, like Ankhs, teleport and
   portal runes, candles, Rebirth seeds and poison ingredients, once you know
-  the spell
-- **Ammo** (hunters only): arrows or bullets, whichever your ranged weapon
-  takes
+  the spell. Turn on **Show at the auction house** to see the ones you're
+  short on there as well
+- **Ammo** (hunters, warriors and rogues): arrows or bullets, whichever your
+  bow, crossbow or gun takes. **Show at the auction house** lists them there
+  as well: the best you carry, or the best a vendor last offered you
 - **Money to keep**: restocking never takes you below this amount
 - **Your restock list**: anything else this character should carry, like
   potions. Drag items to it, Shift-click them in your bags or type a name.
   Vendors that sell them offer them, and at the **auction house** a panel
   lists what you're short on. Click one to search for it; opening it fills in
   how many you need. What you've bought gets a checkmark and counts as in
-  the mail until you collect it
+  the mail until you collect it, so vendors don't offer it again meanwhile.
+  Reagents, ammo and list items show what a vendor last asked for one, so
+  you can tell whether the auction house is cheaper
 - With **Auctionator** installed, search for everything on the list at once
   or save it as a shopping list
 - **Gamepad**: in the game's gamepad mode, LT and RT move between the

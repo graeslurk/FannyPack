@@ -1945,12 +1945,22 @@ local function AddRestockSwitch(card, group)
     toggle:SetPoint("TOPRIGHT", -20, -17)
 end
 
+-- "Show at the auction house", for the reagents and ammo cards.
+local function AddAuctionRow(card, group, description)
+    AddRow(card, L["Show at the auction house"], description, function(p)
+        return CreateToggle(p, function() return ns.db.restockAuction[group] == true end, function(value)
+            ns.SetRestockAtAuction(group, value)
+        end)
+    end)
+    NewsDot(card, "restockAuction")
+end
+
 -- How many of each button's items to buy back up to at a vendor (Restock.lua).
 local function CreateRestockCard(parent)
     local card = CreateCard(parent, L["Restock at vendors"], CARD_WIDTH)
     NewsCardDot(card, "restock")
     AddRestockSwitch(card, "buttons")
-    AddRow(card, L["Restock to"],
+    AddRow(card, L["Amount to carry"],
         L["The most to carry of each. Vendors that sell it offer to fill you up. Shift-click - or + to go by one."])
     AddRow(card, L["Money to keep"], L["Restocking never takes you below this. 0c means no limit."],
         function(p)
@@ -1967,8 +1977,10 @@ local function CreateReagentsCard(parent)
     local card = CreateCard(parent, L["Class reagents"], CARD_WIDTH)
     NewsCardDot(card, "reagents")
     AddRestockSwitch(card, "reagents")
-    AddRow(card, L["Restock to"],
+    AddRow(card, L["Amount to carry"],
         L["The most to carry of what your spells use up."])
+    AddAuctionRow(card, "reagents",
+        L["The auction house panel lists the reagents you're short on too, with what a vendor last asked for them."])
     local waiting = false
     AddNumbers(card, {
         list = function()
@@ -1997,14 +2009,16 @@ local function CreateReagentsCard(parent)
     return card
 end
 
--- The same for a hunter's arrows or bullets. nil for other classes.
+-- The same for arrows or bullets: hunters, warriors and rogues. nil for other classes.
 local function CreateAmmoCard(parent)
     if not ns.UsesAmmo() then return nil end
     local card = CreateCard(parent, L["Ammo"], CARD_WIDTH)
     NewsCardDot(card, "ammo")
     AddRestockSwitch(card, "ammo")
-    AddRow(card, L["Restock to"],
+    AddRow(card, L["Amount to carry"],
         L["The most arrows or bullets to carry. Buys the best you can use, 200 at a time."])
+    AddAuctionRow(card, "ammo",
+        L["The auction house panel lists your ammo too when you're short: the best you carry, or the best a vendor last offered you."])
     AddNumbers(card, {
         list = function() return { ns.AmmoRow() } end,
         get = ns.RestockTo,

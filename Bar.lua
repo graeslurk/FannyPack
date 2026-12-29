@@ -755,17 +755,49 @@ local function HoldsWeapon(slot)
     return itemID ~= nil and select(6, C_Item.GetItemInfoInstant(itemID)) == WEAPON
 end
 
--- The glow for the weapon in the slot (16 main hand, 17 off-hand): gold
--- while it has no stone, oil, poison or other temporary enchant on it,
--- silver when that enchant is running out. A shield or held-in-off-hand
--- item isn't a weapon, so it gets none.
-local function WeaponGlow(slot)
-    if not HoldsWeapon(slot) then return nil end
-    local hasMainHand, mainHandLeft, _, _, hasOffHand, offHandLeft = GetWeaponEnchantInfo()
-    if slot == 16 then
-        return GlowFor(hasMainHand and (mainHandLeft or 0) / 1000 or nil, ns.db.weaponMinutes)
+-- A weapon holds two enchants that last a while side by side: a stone or
+-- oil ("temporary", 2) and a rogue's poison ("imbue", 3). Enum.WeaponSlot
+-- counts the hands from 0.
+local TEMPORARY, IMBUE = 2, 3
+local WEAPON_SLOT = { [16] = 0, [17] = 1 }
+local POISON_KEYS = { poison = true, poison2 = true }
+
+-- Seconds left on the enchant of this kind on the weapon in the slot (any
+-- kind with enchantType nil), or nil with none. Without the game's list
+-- per weapon there's one enchant a hand, of whatever kind.
+local function EnchantTimeLeft(slot, enchantType)
+    local ok, enchants = false, nil
+    if C_Item.GetWeaponEnchantInfo then
+        ok, enchants = pcall(C_Item.GetWeaponEnchantInfo, WEAPON_SLOT[slot])
     end
-    return GlowFor(hasOffHand and (offHandLeft or 0) / 1000 or nil, ns.db.weaponMinutes)
+    if ok and type(enchants) == "table" then
+        for _, enchant in ipairs(enchants) do
+            if enchant.hasEnchant and (enchantType == nil or enchant.enchantType == enchantType) then
+                return (enchant.timeLeft or 0) / 1000
+            end
+        end
+        return nil
+    end
+    local hasMainHand, mainHandLeft, _, _, hasOffHand, offHandLeft = GetWeaponEnchantInfo()
+    if slot == 16 then return hasMainHand and (mainHandLeft or 0) / 1000 or nil end
+    return hasOffHand and (offHandLeft or 0) / 1000 or nil
+end
+
+-- The glow for a button's weapon in the slot (16 main hand, 17 off-hand):
+-- gold while that weapon has nothing of the button's kind on it, silver
+-- when it's running out. Poison buttons go by the poison, and a rogue's
+-- weapon button by the stone or oil, since both can be on at once; for
+-- other classes any enchant counts (a mage's imbue scroll replaces an
+-- oil). A shield or held-in-off-hand item isn't a weapon, so it gets none.
+local function WeaponGlow(slot, key)
+    if not HoldsWeapon(slot) then return nil end
+    local enchantType
+    if POISON_KEYS[key] then
+        enchantType = IMBUE
+    elseif select(2, UnitClass("player")) == "ROGUE" then
+        enchantType = TEMPORARY
+    end
+    return GlowFor(EnchantTimeLeft(slot, enchantType), ns.db.weaponMinutes)
 end
 
 -- Reminders: a soft, slowly pulsing glow, gold while something is missing
@@ -789,7 +821,7 @@ local function WantsGlow(button, empty)
     elseif key == "weapon" then
         -- Both hands: the more urgent of the two.
         if not ns.db.weaponGlow then return nil end
-        local main, off = WeaponGlow(16), WeaponGlow(17)
+        local main, off = WeaponGlow(16, key), WeaponGlow(17, key)
         if main == GLOW_MISSING or off == GLOW_MISSING then return GLOW_MISSING end
         return main or off
     elseif key == "familiar" then
@@ -803,7 +835,7 @@ local function WantsGlow(button, empty)
         local happiness = ns.PetHappiness()
         return happiness == 1 and GLOW_MISSING or happiness == 2 and GLOW_EXPIRING or nil
     elseif button.kind.slot then -- poisons: their own hand
-        return ns.db.weaponGlow and WeaponGlow(button.kind.slot) or nil
+        return ns.db.weaponGlow and WeaponGlow(button.kind.slot, key) or nil
     elseif button.kind.buff then
         -- The buff is named like the item's use effect, e.g. "Elixir of the
         -- Mongoose" or "Stamina" for a Scroll of Stamina. A custom button
@@ -827,7 +859,8 @@ local REMINDER_OF = {
 
 -- True while the buff a button is for is on you and not running out yet,
 -- the same moments its reminder glow is off. Weapons: every weapon you hold
--- has a stone, oil or poison on it (or for a poison button, its own hand).
+-- has the button's kind on it, a stone or oil (any enchant, but for rogues),
+-- or for a poison button a poison on its own hand.
 -- Cures: you have nothing for them to cure.
 local function BuffIsOn(key, itemID)
     local cure = ns.KIND_BY_KEY[key].cure
@@ -836,7 +869,7 @@ local function BuffIsOn(key, itemID)
     elseif key == "buffFood" then
         return GlowFor(BuffTimeLeft(WELL_FED, "Well Fed"), ns.db.wellFedMinutes) == nil
     elseif key == "weapon" then
-        return (HoldsWeapon(16) or HoldsWeapon(17)) and WeaponGlow(16) == nil and WeaponGlow(17) == nil
+        return (HoldsWeapon(16) or HoldsWeapon(17)) and WeaponGlow(16, key) == nil and WeaponGlow(17, key) == nil
     elseif key == "familiar" then
         return GlowFor(FamiliarTimeLeft(), ns.db.familiarMinutes) == nil
     elseif key == "pet" then
@@ -844,7 +877,7 @@ local function BuffIsOn(key, itemID)
     end
     local slot = ns.KIND_BY_KEY[key].slot
     if slot then
-        return HoldsWeapon(slot) and WeaponGlow(slot) == nil
+        return HoldsWeapon(slot) and WeaponGlow(slot, key) == nil
     end
     local spell = itemID and GetItemSpell(itemID)
     if not spell then return false end

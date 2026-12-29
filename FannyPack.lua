@@ -311,6 +311,7 @@ local PROFILE_DEFAULTS = {
     lowStockWarning = true, -- false: no count turns red, whatever the limits
     restock = {}, -- [button key] = buy back up to this many at a vendor; unset: don't (Restock.lua)
     restockOff = {}, -- [buttons, reagents or ammo] = true: that card on the Restock page is off, its amounts kept
+    restockAuction = {}, -- [reagents or ammo] = true: the auction house panel offers them too (ns.RestockAtAuction)
     restockKeep = 0, -- restocking never leaves you with less money than this, in copper
     petSharesFood = false, -- the pet button uses your own food when your pet eats it (see ns.SharedPetFood)
     hidden = {}, -- [itemID] = true: no button uses it (see ns.SetHidden)
