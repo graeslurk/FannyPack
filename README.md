@@ -1,6 +1,6 @@
 # Fanny Pack
 
-![The Fanny Pack bar above the player frame: the buff food button glows until you eat](https://raw.githubusercontent.com/graeslurk/FannyPack/main/Art/the-bar.gif)
+<p align="center" style="text-align:center;"><img src="https://raw.githubusercontent.com/graeslurk/FannyPack/main/Art/the-bar.gif" alt="The Fanny Pack bar above the player frame: the buff food button glows until you eat"></p>
 
 **Stop digging through your bags.** Fanny Pack is one small bar on your hip
 for everything you reach for between and during fights: bandages, potions,
