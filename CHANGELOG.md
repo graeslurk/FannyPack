@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.16.0
+
+New:
+- **Show at the auction house**: a new switch on the **Class reagents** and **Ammo** cards puts what you're short on in the auction house panel too, above your own restock list, with the same search, shopping list and checkmarks. Each line shows what a vendor last asked for one, so you can tell whether the auction house is cheaper; Fanny Pack remembers it once you've seen it at a vendor. Ammo goes by the best arrows or bullets you carry, or the best a vendor last offered you
+- **Ammo for warriors and rogues**: the Ammo card is no longer only for hunters, so warriors and rogues can restock arrows or bullets for their bow, crossbow or gun
+
+Changed:
+- Reagents and ammo you bought at the auction house count while they're in the mail, so vendors don't offer them again before you reach a mailbox
+- The auction house panel is called **Restock**, like the vendor panel, and the cards' **Restock to** rows are now **Amount to carry**
+
+Fixed:
+- **Stones and poisons glow on their own** (rogues): a weapon can carry a sharpening stone and a poison at once, but a poison stopped the weapon stone or oil button from glowing, and a stone the poison buttons. Each now goes by its own
+
 ## 1.15.1
 
 Fixed:
